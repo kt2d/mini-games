@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ループしりとり</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 1rem 0;
+            color: #333;
+        }
+        .container {
+            background: white;
+            padding: 2rem;
+            border-radius: 16px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+            width: 90%;
+            max-width: 520px;
+            text-align: center;
+        }
+        h1 { margin-top: 0; margin-bottom: 0.5rem; color: #4a90e2; font-size: 1.8rem; }
+        .subtitle { font-size: 0.9rem; color: #666; margin-bottom: 1.2rem; line-height: 1.5; }
+        
+        .highscore-box {
+            background: #fff8e1;
+            border: 1px solid #ffe082;
+            border-radius: 8px;
+            padding: 0.7rem;
+            margin-bottom: 1.2rem;
+            font-size: 0.9rem;
+            color: #795548;
+            display: flex;
+            justify-content: space-around;
+        }
+        .highscore-val { font-weight: bold; font-size: 1.1rem; color: #f57c00; }
+
+        .rules-box {
+            text-align: left;
+            background: #f8f9fa;
+            padding: 1rem;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            margin-bottom: 1.5rem;
+            border-left: 4px solid #4a90e2;
+        }
+        .rules-box ul { margin: 0.5rem 0 0 0; padding-left: 1.2rem; }
+        .rules-box li { margin-bottom: 0.35rem; }
+
+        #game-area { display: none; }
+        
+        .timer-bar-container {
+            width: 100%;
+            height: 8px;
+            background-color: #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 0.8rem;
+        }
+        #timer-bar {
+            width: 100%;
+            height: 100%;
+            background-color: #4caf50;
+            transition: width 0.1s linear, background-color 0.3s;
+        }
+
+        .lucky-banner {
+            background: linear-gradient(135deg, #fff3e0, #ffe0b2);
+            border: 1px solid #ffb74d;
+            border-radius: 8px;
+            padding: 0.6rem 1rem;
+            margin-bottom: 0.8rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.85rem;
+        }
+        .lucky-chars {
+            display: flex;
+            gap: 8px;
+        }
+        .lucky-char-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: white;
+            border: 2px solid #ff9800;
+            color: #e65100;
+            font-weight: bold;
+            font-size: 1.05rem;
+            transition: all 0.3s;
+        }
+        .lucky-char-badge.active {
+            background: #ff9800;
+            color: white;
+            transform: scale(1.1);
+            box-shadow: 0 2px 6px rgba(255, 152, 0, 0.4);
+        }
+
+        .status-bar {
+            background: #eef4ff;
+            padding: 0.9rem;
+            border-radius: 10px;
+            margin-bottom: 0.9rem;
+            border: 1px solid #d0e1ff;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .status-item { flex: 1; }
+        .status-label { font-size: 0.8rem; color: #666; }
+        .next-char {
+            font-size: 2.1rem;
+            font-weight: bold;
+            color: #d32f2f;
+            display: block;
+            line-height: 1.2;
+        }
+        .turn-count {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #4a90e2;
+        }
+        
+        .word-chain {
+            text-align: left;
+            background: #fafafa;
+            border: 1px solid #eee;
+            border-radius: 8px;
+            padding: 10px;
+            height: 175px;
+            overflow-y: auto;
+            margin-bottom: 1rem;
+            font-size: 0.95rem;
+        }
+        .word-item { 
+            border-bottom: 1px solid #eee; 
+            padding: 6px 8px; 
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+        .word-item.loop-candidate {
+            background-color: #e8f5e9;
+            border-left: 3px solid #4caf50;
+            font-weight: bold;
+        }
+        .badge-loop-ok {
+            font-size: 0.72rem;
+            background: #4caf50;
+            color: white;
+            padding: 3px 8px;
+            border-radius: 10px;
+            white-space: nowrap;
+        }
+        .badge-lucky-hit {
+            font-size: 0.7rem;
+            background: #ff9800;
+            color: white;
+            padding: 2px 6px;
+            border-radius: 8px;
+            margin-left: 4px;
+        }
+        .word-item:last-child { border-bottom: none; font-weight: bold; color: #4a90e2; }
+
+        .input-group {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+        }
+        input[type="text"] {
+            flex: 1;
+            padding: 12px;
+            font-size: 1.1rem;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input[type="text"]:focus { border-color: #4a90e2; }
+        
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-6px); }
+            75% { transform: translateX(6px); }
+        }
+        .shake {
+            animation: shake 0.3s ease-in-out;
+            border-color: #d32f2f !important;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            border: none;
+            border-radius: 8px;
+            transition: transform 0.1s, background 0.2s;
+        }
+        button:active { transform: scale(0.98); }
+        .btn-submit { background-color: #4a90e2; color: white; }
+        .btn-submit:hover { background-color: #357abd; }
+        .btn-start { background-color: #66bb6a; color: white; font-size: 1.15rem; padding: 14px 32px; width: 100%; }
+        .btn-start:hover { background-color: #4caf50; }
+        .btn-copy {
+            background-color: #f0f4f8;
+            color: #4a90e2;
+            border: 1px solid #bcd4f0;
+            font-size: 0.9rem;
+            padding: 10px 16px;
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        .btn-copy:hover { background-color: #e1ecf8; }
+
+        #message {
+            min-height: 24px;
+            color: #d32f2f;
+            font-size: 0.9rem;
+            font-weight: bold;
+            margin-top: 8px;
+        }
+
+        #result-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.65);
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            padding: 1rem;
+            box-sizing: border-box;
+        }
+        .modal-content {
+            background: white;
+            padding: 1.6rem;
+            border-radius: 16px;
+            text-align: center;
+            width: 100%;
+            max-width: 420px;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+        .rank-badge {
+            display: inline-block;
+            padding: 5px 14px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 1rem;
+            margin-bottom: 0.4rem;
+        }
+        .rank-S { background: linear-gradient(45deg, #ffd700, #ff9800); color: white; }
+        .rank-A { background: #e53935; color: white; }
+        .rank-B { background: #1e88e5; color: white; }
+        .rank-C { background: #43a047; color: white; }
+        .rank-D { background: #757575; color: white; }
+
+        .score-big { font-size: 3rem; color: #ff9800; font-weight: bold; margin: 4px 0; line-height: 1; }
+        .new-record { color: #e53935; font-weight: bold; font-size: 0.85rem; margin-bottom: 8px; display: none; }
+        
+        .loop-diagram {
+            background: #f4f8ff;
+            border: 1px solid #d0e2ff;
+            border-radius: 10px;
+            padding: 10px;
+            margin: 10px 0;
+            text-align: left;
+            font-size: 0.85rem;
+            line-height: 1.7;
+        }
+        .diagram-label {
+            font-size: 0.75rem;
+            font-weight: bold;
+            color: #4a90e2;
+            margin-bottom: 4px;
+            display: block;
+        }
+        .node-detour {
+            display: inline-block;
+            background: #eeeeee;
+            color: #888;
+            padding: 1px 6px;
+            border-radius: 4px;
+            text-decoration: line-through;
+            font-size: 0.8rem;
+        }
+        .node-loop {
+            display: inline-block;
+            background: #e8f5e9;
+            border: 1px solid #81c784;
+            color: #2e7d32;
+            font-weight: bold;
+            padding: 2px 7px;
+            border-radius: 6px;
+        }
+        .node-loop.has-lucky {
+            background: #fff3e0;
+            border-color: #ffb74d;
+            color: #e65100;
+        }
+        .node-close {
+            display: inline-block;
+            background: #4caf50;
+            color: white;
+            font-weight: bold;
+            padding: 2px 7px;
+            border-radius: 6px;
+        }
+        .arrow { color: #999; margin: 0 3px; font-weight: bold; }
+
+        .score-breakdown {
+            text-align: left;
+            font-size: 0.83rem;
+            background: #f8f9fa;
+            padding: 10px 12px;
+            border-radius: 8px;
+            margin: 0.8rem 0;
+            line-height: 1.6;
+        }
+        .penalty { color: #d32f2f; }
+        .bonus-mult { color: #e65100; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🔁 ループしりとり</h1>
+    <p class="subtitle">過去の単語に繋げて「輪」を作れ！<br>長いループほど高得点、無駄な寄り道は減点！</p>
+
+    <div class="highscore-box">
+        <div>🏆 ハイスコア: <span id="best-score" class="highscore-val">0</span> 点</div>
+        <div>🔗 最長ループ: <span id="best-loop" class="highscore-val">0</span> 手</div>
+    </div>
+
+    <div id="start-screen">
+        <div class="rules-box">
+            <strong>📜 ゲームのルール</strong>
+            <ul>
+                <li>ひらがな・カタカナで入力してください</li>
+                <li><strong>4単語以上のループ</strong>（緑色のバッジがついた単語を再入力）でクリア！</li>
+                <li><strong>ラッキー文字</strong>をループの輪に含めるとスコア倍率アップ！</li>
+                <li>1単語あたりの制限時間は <strong>12秒</strong> です</li>
+            </ul>
+        </div>
+        <button id="btn-start-main" class="btn-start" type="button">ゲームスタート</button>
+    </div>
+
+    <div id="game-area">
+        <div class="timer-bar-container">
+            <div id="timer-bar"></div>
+        </div>
+
+        <div class="lucky-banner">
+            <div style="text-align:left;">
+                <strong style="color:#e65100;">✨ ラッキー文字</strong><br>
+                <span style="font-size:0.75rem; color:#795548;">輪に含めると1文字につき <strong>×1.3倍</strong>！</span>
+            </div>
+            <div class="lucky-chars" id="lucky-chars-display"></div>
+        </div>
+
+        <div class="status-bar">
+            <div class="status-item">
+                <div class="status-label">次の文字</div>
+                <span id="next-char-display" class="next-char">自由</span>
+            </div>
+            <div class="status-item" style="border-left: 1px solid #d0e1ff;">
+                <div class="status-label">現在の手数</div>
+                <span id="turn-display" class="turn-count">0</span> 手目
+            </div>
+        </div>
+
+        <div class="word-chain" id="word-list"></div>
+
+        <div class="input-group">
+            <input type="text" id="word-input" placeholder="ひらがなで入力" autocomplete="off">
+            <button id="btn-submit" class="btn-submit" type="button">決定</button>
+        </div>
+        <div id="message"></div>
+    </div>
+</div>
+
+<div id="result-modal">
+    <div class="modal-content">
+        <div id="rank-badge" class="rank-badge">ランク</div>
+        <h2 id="end-title" style="margin: 4px 0; font-size:1.3rem;">ゲーム終了</h2>
+        <div class="score-big" id="final-score">0</div>
+        <div id="new-record" class="new-record">🎉 NEW RECORD! ハイスコア更新！</div>
+        
+        <div class="loop-diagram" id="loop-diagram"></div>
+
+        <div class="score-breakdown" id="score-details"></div>
+        <button id="btn-copy" class="btn-copy" type="button">📋 結果をコピーしてシェア</button>
+        <button id="btn-retry" class="btn-start" type="button">もう一度遊ぶ</button>
+    </div>
+</div>
+
+<script>
+(function() {
+    var MIN_LOOP_TURNS = 4;
+    var TURN_TIME_LIMIT = 12.0;
+    var LUCKY_CANDIDATES = [
+        'あ','い','う','え','お','か','き','く','け','こ',
+        'さ','し','す','せ','そ','た','ち','つ','て','と',
+        'な','に','ぬ','ね','の','は','ひ','ふ','へ','ほ',
+        'ま','み','む','め','も','や','ゆ','よ','ら','り','る','れ','ろ',
+        'が','ぎ','ぐ','げ','ご','ざ','じ','ず','だ','ば','び','ぶ','ぱ','ぴ','ぷ'
+    ];
+
+    var history = [];
+    var luckyChars = [];
+    var gameStartTime = 0;
+    var turnStartTime = 0;
+    var timerInterval = null;
+    var isPlaying = false;
+    var audioCtx = null;
+    var lastShareText = '';
+
+    function getStorage(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+    function setStorage(key, val) {
+        try { localStorage.setItem(key, val); } catch (e) {}
+    }
+
+    function playTone(freq, type, duration, delay) {
+        if (delay === undefined) delay = 0;
+        try {
+            if (!audioCtx) {
+                var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) audioCtx = new AudioContextClass();
+            }
+            if (!audioCtx) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            var osc = audioCtx.createOscillator();
+            var gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime + delay);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(audioCtx.currentTime + delay);
+            osc.stop(audioCtx.currentTime + delay + duration);
+        } catch (e) {}
+    }
+
+    var sfx = {
+        ok: function() { playTone(523.25, 'sine', 0.1, 0); playTone(659.25, 'sine', 0.15, 0.08); },
+        lucky: function() { playTone(659.25, 'sine', 0.1, 0); playTone(880, 'sine', 0.12, 0.07); playTone(1174.66, 'sine', 0.2, 0.14); },
+        error: function() { playTone(180, 'sawtooth', 0.2, 0); },
+        win: function() {
+            playTone(523.25, 'triangle', 0.15, 0);
+            playTone(659.25, 'triangle', 0.15, 0.12);
+            playTone(783.99, 'triangle', 0.15, 0.24);
+            playTone(1046.50, 'triangle', 0.4, 0.36);
+        },
+        lose: function() {
+            playTone(300, 'sawtooth', 0.2, 0);
+            playTone(250, 'sawtooth', 0.4, 0.2);
+        }
+    };
+
+    function loadHighScores() {
+        var bestScore = getStorage('loopShiritori_bestScore') || 0;
+        var bestLoop = getStorage('loopShiritori_bestLoop') || 0;
+        var bestScoreEl = document.getElementById('best-score');
+        var bestLoopEl = document.getElementById('best-loop');
+        if (bestScoreEl) bestScoreEl.textContent = bestScore;
+        if (bestLoopEl) bestLoopEl.textContent = bestLoop;
+    }
+
+    function pickLuckyChars() {
+        var pool = LUCKY_CANDIDATES.slice();
+        var picked = [];
+        for (var i = 0; i < 2; i++) {
+            var idx = Math.floor(Math.random() * pool.length);
+            picked.push(pool.splice(idx, 1)[0]);
+        }
+        return picked;
+    }
+
+    function getMatchedLuckyChars(normWord) {
+        return luckyChars.filter(function(ch) { return normWord.indexOf(ch) !== -1; });
+    }
+
+    // 文字コード判定でひらがな・カタカナ・長音をチェック（正規表現不使用）
+    function isValidKanaOnly(str) {
+        for (var i = 0; i < str.length; i++) {
+            var code = str.charCodeAt(i);
+            var isHira = (code >= 12353 && code <= 12438); // ぁ-ん
+            var isKata = (code >= 12449 && code <= 12534); // ァ-ヶ
+            var isBar  = (code === 12540); // ー
+            if (!isHira && !isKata && !isBar) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // カタカナ→ひらがな統一（Unicodeエスケープ不使用）
+    function normalizeWord(str) {
+        var res = '';
+        for (var i = 0; i < str.length; i++) {
+            var code = str.charCodeAt(i);
+            if (code >= 12449 && code <= 12534) {
+                res += String.fromCharCode(code - 96);
+            } else {
+                res += str.charAt(i);
+            }
+        }
+        return res;
+    }
+
+    function getEffectiveLastChar(normWord) {
+        var smallMap = {'ゃ':'や', 'ゅ':'ゆ', 'ょ':'よ', 'ぁ':'あ', 'ぃ':'い', 'ぅ':'う', 'ぇ':'え', 'ぉ':'お', 'っ':'つ', 'ゎ':'わ'};
+        var vowelMap = {
+            'あ':'あ','か':'あ','さ':'あ','た':'あ','な':'あ','は':'あ','ま':'あ','や':'あ','ら':'あ','わ':'あ','が':'あ','ざ':'あ','だ':'あ','ば':'あ','ぱ':'あ',
+            'い':'い','き':'い','し':'い','ち':'い','に':'い','ひ':'い','み':'い','り':'い','ぎ':'い','じ':'い','ぢ':'い','び':'い','ぴ':'い',
+            'う':'う','く':'う','す':'う','つ':'う','ぬ':'う','ふ':'う','む':'う','ゆ':'う','る':'う','ぐ':'う','ず':'う','づ':'う','ぶ':'う','ぷ':'う',
+            'え':'え','け':'え','せ':'え','て':'え','ね':'え','へ':'え','め':'え','れ':'え','げ':'え','ぜ':'え','で':'え','べ':'え','ぺ':'え',
+            'お':'お','こ':'お','そ':'お','と':'お','の':'お','ほ':'お','も':'お','よ':'お','ろ':'お','を':'お','ご':'お','ぞ':'お','ど':'お','ぼ':'お','ぽ':'お'
+        };
+
+        var last = normWord.slice(-1);
+        if (last === 'ー' && normWord.length >= 2) {
+            var prev = normWord.slice(-2, -1);
+            if (smallMap[prev]) prev = smallMap[prev];
+            return vowelMap[prev] || prev;
+        }
+        if (smallMap[last]) {
+            return smallMap[last];
+        }
+        return last;
+    }
+
+    function showError(msg) {
+        sfx.error();
+        var messageEl = document.getElementById('message');
+        var inputEl = document.getElementById('word-input');
+        if (messageEl) messageEl.textContent = msg;
+        if (inputEl) {
+            inputEl.classList.remove('shake');
+            void inputEl.offsetWidth;
+            inputEl.classList.add('shake');
+        }
+    }
+
+    function updateLuckyBanner() {
+        var luckyCharsDisplay = document.getElementById('lucky-chars-display');
+        if (!luckyCharsDisplay) return;
+        var allNormText = history.map(function(h) { return h.norm; }).join('');
+        luckyCharsDisplay.innerHTML = luckyChars.map(function(ch) {
+            var isUsed = allNormText.indexOf(ch) !== -1;
+            return '<span class="lucky-char-badge ' + (isUsed ? 'active' : '') + '">' + ch + '</span>';
+        }).join('');
+    }
+
+    function startGame() {
+        history = [];
+        luckyChars = pickLuckyChars();
+        gameStartTime = Date.now();
+        turnStartTime = Date.now();
+        isPlaying = true;
+        
+        var resultModal = document.getElementById('result-modal');
+        var startScreen = document.getElementById('start-screen');
+        var gameArea = document.getElementById('game-area');
+        var btnCopy = document.getElementById('btn-copy');
+        var wordList = document.getElementById('word-list');
+        var inputEl = document.getElementById('word-input');
+        var messageEl = document.getElementById('message');
+        var turnDisplay = document.getElementById('turn-display');
+        var nextCharDisplay = document.getElementById('next-char-display');
+        var timerBar = document.getElementById('timer-bar');
+
+        if (resultModal) resultModal.style.display = 'none';
+        if (startScreen) startScreen.style.display = 'none';
+        if (gameArea) gameArea.style.display = 'block';
+        if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
+        
+        updateLuckyBanner();
+
+        if (wordList) wordList.innerHTML = '<div style="color:#999; text-align:center; padding-top:65px;">最初の単語を入力してください</div>';
+        if (inputEl) {
+            inputEl.value = '';
+            inputEl.focus();
+        }
+        if (messageEl) messageEl.textContent = '';
+        if (turnDisplay) turnDisplay.textContent = '0';
+        if (nextCharDisplay) {
+            nextCharDisplay.textContent = '自由';
+            nextCharDisplay.style.color = '#333';
+        }
+        if (timerBar) {
+            timerBar.style.width = '100%';
+            timerBar.style.backgroundColor = '#4caf50';
+        }
+        
+        if (timerInterval) clearInterval(timerInterval);
+        timerInterval = setInterval(updateTimer, 50);
+    }
+
+    function updateTimer() {
+        if (!isPlaying) return;
+        var now = Date.now();
+        var elapsed = (now - turnStartTime) / 1000;
+        var remaining = Math.max(0, TURN_TIME_LIMIT - elapsed);
+        var percent = (remaining / TURN_TIME_LIMIT) * 100;
+
+        var timerBar = document.getElementById('timer-bar');
+        if (timerBar) {
+            timerBar.style.width = percent + '%';
+            if (percent < 25) timerBar.style.backgroundColor = '#d32f2f';
+            else if (percent < 50) timerBar.style.backgroundColor = '#ff9800';
+            else timerBar.style.backgroundColor = '#4caf50';
+        }
+
+        if (remaining <= 0) {
+            endGame('timeout');
+        }
+    }
+
+    function submitWord() {
+        var inputEl = document.getElementById('word-input');
+        var messageEl = document.getElementById('message');
+        if (!isPlaying || !inputEl) return;
+        if (messageEl) messageEl.textContent = '';
+
+        var rawWord = inputEl.value.trim();
+        if (!rawWord) return;
+
+        if (!isValidKanaOnly(rawWord)) {
+            showError('ひらがな・カタカナのみで入力してください');
+            return;
+        }
+
+        if (rawWord.length < 2) {
+            showError('2文字以上の単語を入力してください');
+            return;
+        }
+
+        var normWord = normalizeWord(rawWord);
+
+        if (normWord.slice(-1) === 'ん') {
+            history.push({ raw: rawWord, norm: normWord });
+            endGame('dead_n');
+            return;
+        }
+
+        if (history.length === 0) {
+            var hitsFirst = getMatchedLuckyChars(normWord);
+            hitsFirst.length > 0 ? sfx.lucky() : sfx.ok();
+            history.push({ raw: rawWord, norm: normWord });
+            turnStartTime = Date.now();
+            updateUI();
+            inputEl.value = '';
+            return;
+        }
+
+        var lastItem = history[history.length - 1];
+        var expectedChar = getEffectiveLastChar(lastItem.norm);
+        var firstChar = normWord.charAt(0);
+
+        if (expectedChar !== firstChar) {
+            showError('「' + expectedChar + '」から始まる単語を入力してください！');
+            return;
+        }
+
+        var loopIndex = -1;
+        for (var i = 0; i < history.length; i++) {
+            if (history[i].norm === normWord) {
+                loopIndex = i;
+                break;
+            }
+        }
+
+        if (loopIndex !== -1) {
+            var loopTurns = history.length - loopIndex;
+            if (loopTurns < MIN_LOOP_TURNS) {
+                showError('ループが短すぎます！（現在' + loopTurns + '単語の輪 / 最低' + MIN_LOOP_TURNS + '単語必要）');
+                return;
+            }
+            endGame('loop', loopIndex, rawWord);
+            return;
+        }
+
+        var hits = getMatchedLuckyChars(normWord);
+        hits.length > 0 ? sfx.lucky() : sfx.ok();
+        history.push({ raw: rawWord, norm: normWord });
+        turnStartTime = Date.now();
+        updateUI();
+        inputEl.value = '';
+        inputEl.focus();
+    }
+
+    function updateUI() {
+        var wordList = document.getElementById('word-list');
+        var turnDisplay = document.getElementById('turn-display');
+        var nextCharDisplay = document.getElementById('next-char-display');
+        if (!wordList) return;
+        wordList.innerHTML = '';
+
+        var lastItem = history[history.length - 1];
+        var nextChar = getEffectiveLastChar(lastItem.norm);
+
+        history.forEach(function(item, idx) {
+            var div = document.createElement('div');
+            div.className = 'word-item';
+            
+            var potentialLoopTurns = history.length - idx;
+            var isEnoughLength = potentialLoopTurns >= MIN_LOOP_TURNS;
+            var canCloseNow = isEnoughLength && (item.norm.charAt(0) === nextChar);
+            var hits = getMatchedLuckyChars(item.norm);
+            
+            if (canCloseNow) {
+                div.classList.add('loop-candidate');
+            }
+
+            var luckyBadges = hits.map(function(ch) { return '<span class="badge-lucky-hit">✨' + ch + '</span>'; }).join('');
+            var loopBadge = canCloseNow ? '<span class="badge-loop-ok">★「' + item.raw + '」で' + potentialLoopTurns + '手ループ完成！</span>' : '';
+
+            div.innerHTML = '<span><small style="color:#999;">' + (idx + 1) + '.</small> ' + item.raw + luckyBadges + '</span>' + loopBadge;
+            wordList.appendChild(div);
+        });
+
+        updateLuckyBanner();
+        if (turnDisplay) turnDisplay.textContent = history.length;
+
+        if (nextCharDisplay) {
+            nextCharDisplay.textContent = nextChar;
+            nextCharDisplay.style.color = '#d32f2f';
+        }
+        
+        wordList.scrollTop = wordList.scrollHeight;
+    }
+
+    function getRank(score, isLoop) {
+        if (!isLoop) return { label: 'Dランク：自爆しりとりスト', class: 'rank-D' };
+        if (score >= 2200) return { label: 'Sランク：無限ループの支配者', class: 'rank-S' };
+        if (score >= 1500) return { label: 'Aランク：ループの魔術師', class: 'rank-A' };
+        if (score >= 900)  return { label: 'Bランク：熟練の輪つなぎ', class: 'rank-B' };
+        return { label: 'Cランク：見習いルーパー', class: 'rank-C' };
+    }
+
+    function endGame(type, loopIndex, closingWord) {
+        if (loopIndex === undefined) loopIndex = -1;
+        if (closingWord === undefined) closingWord = '';
+
+        isPlaying = false;
+        if (timerInterval) clearInterval(timerInterval);
+
+        var totalTime = (Date.now() - gameStartTime) / 1000;
+        var baseScore = 0;
+        var penalty = 0;
+        var loopChars = 0;
+        var loopTurns = 0;
+        var beforeTurns = 0;
+        var titleText = '';
+        var achievedLuckyChars = [];
+
+        if (type === 'loop') {
+            sfx.win();
+            titleText = '🎉 ループ完成！';
+            var loopItems = history.slice(loopIndex);
+            loopTurns = loopItems.length;
+            loopChars = loopItems.map(function(i) { return i.raw; }).join('').length;
+            beforeTurns = loopIndex;
+
+            var loopNormJoined = loopItems.map(function(i) { return i.norm; }).join('');
+            achievedLuckyChars = luckyChars.filter(function(ch) { return loopNormJoined.indexOf(ch) !== -1; });
+
+            baseScore = loopTurns * 150;
+            penalty = beforeTurns * 20;
+        } else {
+            sfx.lose();
+            titleText = type === 'timeout' ? '⏰ 時間切れ...' : '💀 「ん」で終了...';
+            loopTurns = 0;
+            loopChars = history.map(function(i) { return i.raw; }).join('').length;
+            baseScore = history.length * 20;
+        }
+
+        var charBonus = loopChars * 10;
+        var avgTime = history.length > 0 ? totalTime / history.length : 0;
+        var timeBonusPerTurn = 0;
+        if (type === 'loop') {
+            if (avgTime <= 2.5) timeBonusPerTurn = 60;
+            else if (avgTime <= 4.5) timeBonusPerTurn = 30;
+            else if (avgTime <= 7.0) timeBonusPerTurn = 10;
+        }
+        var timeBonus = loopTurns * timeBonusPerTurn;
+
+        var multiplier = type === 'loop' ? (1 + achievedLuckyChars.length * 0.3) : 1.0;
+        var rawScore = Math.max(0, baseScore + charBonus + timeBonus - penalty);
+        var finalScore = Math.round(rawScore * multiplier);
+
+        var prevBestScore = Number(getStorage('loopShiritori_bestScore') || 0);
+        var prevBestLoop = Number(getStorage('loopShiritori_bestLoop') || 0);
+        var isNewRecord = false;
+
+        if (finalScore > prevBestScore) {
+            setStorage('loopShiritori_bestScore', finalScore);
+            isNewRecord = true;
+        }
+        if (loopTurns > prevBestLoop) {
+            setStorage('loopShiritori_bestLoop', loopTurns);
+        }
+        loadHighScores();
+
+        var rank = getRank(finalScore, type === 'loop');
+        var rankBadge = document.getElementById('rank-badge');
+        if (rankBadge) {
+            rankBadge.textContent = rank.label;
+            rankBadge.className = 'rank-badge ' + rank.class;
+        }
+
+        var diagramEl = document.getElementById('loop-diagram');
+        if (diagramEl) {
+            if (type === 'loop') {
+                var detourItems = history.slice(0, loopIndex);
+                var loopItems2 = history.slice(loopIndex);
+                
+                var html = '<span class="diagram-label">🔄 完成したループ経路（' + loopTurns + '単語の輪）</span>';
+                if (detourItems.length > 0) {
+                    html += detourItems.map(function(i) { return '<span class="node-detour">' + i.raw + '</span>'; }).join('<span class="arrow">→</span>');
+                    html += '<span class="arrow">→</span>';
+                }
+                html += loopItems2.map(function(i) {
+                    var hasLucky = getMatchedLuckyChars(i.norm).length > 0;
+                    return '<span class="node-loop ' + (hasLucky ? 'has-lucky' : '') + '">' + i.raw + '</span>';
+                }).join('<span class="arrow">→</span>');
+                html += '<span class="arrow">→</span><span class="node-close">' + closingWord + '</span>';
+                diagramEl.innerHTML = html;
+
+                var chainText = loopItems2.map(function(i) { return i.raw; }).concat([closingWord]).join(' → ');
+                var luckyText = achievedLuckyChars.length > 0 ? '✨ラッキー文字(' + achievedLuckyChars.join('・') + ')達成！' : '';
+                lastShareText = '【🔁ループしりとり】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n' + loopTurns + '単語のループ完成！ ' + luckyText + '\n' + chainText;
+            } else {
+                var chainItems = history.map(function(i) { return i.raw; });
+                diagramEl.innerHTML = '<span class="diagram-label">📝 今回の履歴（' + history.length + '単語）</span>' +
+                    (chainItems.length > 0 ? chainItems.join(' → ') : '入力なし');
+                lastShareText = '【🔁ループしりとり】\nスコア: ' + finalScore + '点（' + titleText + '）\n記録: ' + history.length + '単語まで到達！';
+            }
+        }
+
+        var endTitleEl = document.getElementById('end-title');
+        var finalScoreEl = document.getElementById('final-score');
+        var newRecordEl = document.getElementById('new-record');
+        var scoreDetailsEl = document.getElementById('score-details');
+
+        if (endTitleEl) endTitleEl.textContent = titleText;
+        if (finalScoreEl) finalScoreEl.textContent = finalScore;
+        if (newRecordEl) newRecordEl.style.display = isNewRecord ? 'block' : 'none';
+
+        if (scoreDetailsEl) {
+            var luckyBonusLabel = type === 'loop'
+                ? (achievedLuckyChars.length > 0
+                    ? '×' + multiplier.toFixed(1) + '倍（' + achievedLuckyChars.join('・') + ' 達成！）'
+                    : '×1.0倍（お題: ' + luckyChars.join('・') + ' 未達成）')
+                : 'なし';
+
+            scoreDetailsEl.innerHTML =
+                '<div>🔹 基本スコア: <strong>' + baseScore + '</strong> (' + (type === 'loop' ? 'ループ ' + loopTurns + '単語' : '参加ボーナス') + ')</div>' +
+                '<div class="penalty">🔹 寄り道ペナルティ: <strong>-' + penalty + '</strong> (ループ前 ' + beforeTurns + '単語)</div>' +
+                '<div>🔹 文字数ボーナス: <strong>+' + charBonus + '</strong> (' + loopChars + '文字)</div>' +
+                '<div>🔹 スピードボーナス: <strong>+' + timeBonus + '</strong> (平均 ' + avgTime.toFixed(1) + '秒/手)</div>' +
+                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>' + luckyBonusLabel + '</strong></div>';
+        }
+        var resultModal = document.getElementById('result-modal');
+        if (resultModal) resultModal.style.display = 'flex';
+    }
+
+    function copyResult() {
+        var btnCopy = document.getElementById('btn-copy');
+        if (!lastShareText) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(lastShareText).then(function() {
+                if (btnCopy) btnCopy.textContent = '✅ クリップボードにコピーしました！';
+            }).catch(function() {
+                alert(lastShareText);
+            });
+        } else {
+            alert(lastShareText);
+        }
+    }
+
+    function init() {
+        loadHighScores();
+        var btnStartMain = document.getElementById('btn-start-main');
+        var btnRetry = document.getElementById('btn-retry');
+        var btnSubmit = document.getElementById('btn-submit');
+        var btnCopy = document.getElementById('btn-copy');
+        var inputEl = document.getElementById('word-input');
+
+        if (btnStartMain) btnStartMain.addEventListener('click', startGame);
+        if (btnRetry) btnRetry.addEventListener('click', startGame);
+        if (btnSubmit) btnSubmit.addEventListener('click', submitWord);
+        if (btnCopy) btnCopy.addEventListener('click', copyResult);
+        if (inputEl) {
+            inputEl.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter' && !e.isComposing) {
+                    submitWord();
+                }
+            });
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();
+</script>
+
+</body>
+</html>

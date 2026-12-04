@@ -1,0 +1,1576 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ループしりとり【パズル編】</title>
+    <style>
+        :root {
+            --bg-color: #f0f2f5;
+            --container-glow: 0 8px 24px rgba(0,0,0,0.12);
+            --border-glow: transparent;
+        }
+        body {
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+            background-color: var(--bg-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 1rem 0;
+            color: #333;
+            transition: background-color 0.4s ease;
+            overflow-x: hidden;
+        }
+
+        /* コンボレベル別の背景変化 */
+        body.combo-lv1 { background-color: #e3f2fd; }
+        body.combo-lv2 { background-color: #fff3e0; }
+        body.combo-lv3 { background-color: #fce4ec; }
+        body.combo-lv4 {
+            background: linear-gradient(135deg, #fce4ec, #ede7f6, #e0f7fa, #fffde7);
+            background-size: 300% 300%;
+            animation: rainbowBg 4s ease infinite;
+        }
+        body.combo-lv5 {
+            background: linear-gradient(135deg, #ffecb3, #ffcdd2, #e1bee7, #b2ebf2, #fff9c4);
+            background-size: 400% 400%;
+            animation: rainbowBg 1.8s ease infinite;
+        }
+
+        @keyframes rainbowBg {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        /* パーティクル用キャンバス */
+        #fx-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 9999;
+        }
+
+        /* フローティングコンボテキスト */
+        .floating-combo {
+            position: fixed;
+            pointer-events: none;
+            font-weight: 900;
+            z-index: 10000;
+            transform: translate(-50%, -50%);
+            white-space: nowrap;
+            text-shadow: 0 2px 8px rgba(0,0,0,0.25), 0 0 2px #fff;
+            animation: floatUpPop 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes floatUpPop {
+            0% { opacity: 0; transform: translate(-50%, -20%) scale(0.4) rotate(-6deg); }
+            25% { opacity: 1; transform: translate(-50%, -65%) scale(1.25) rotate(3deg); }
+            60% { opacity: 1; transform: translate(-50%, -95%) scale(1.0) rotate(0deg); }
+            100% { opacity: 0; transform: translate(-50%, -135%) scale(0.95); }
+        }
+
+        .container {
+            background: white;
+            padding: 1.8rem;
+            border-radius: 16px;
+            box-shadow: var(--container-glow);
+            width: 92%;
+            max-width: 560px;
+            text-align: center;
+            position: relative;
+            border: 3px solid transparent;
+            transition: box-shadow 0.3s ease, border-color 0.3s ease, transform 0.15s ease;
+        }
+
+        /* コンボレベル別のコンテナ発光 */
+        .container.combo-lv1 {
+            border-color: #64b5f6;
+            box-shadow: 0 8px 28px rgba(33, 150, 243, 0.25);
+        }
+        .container.combo-lv2 {
+            border-color: #ff9800;
+            box-shadow: 0 8px 32px rgba(255, 152, 0, 0.35);
+        }
+        .container.combo-lv3 {
+            border-color: #e91e63;
+            box-shadow: 0 0 38px rgba(233, 30, 99, 0.45);
+        }
+        .container.combo-lv4 {
+            border-color: #ab47bc;
+            box-shadow: 0 0 45px rgba(156, 39, 176, 0.55), 0 0 18px rgba(255, 193, 7, 0.4);
+        }
+        .container.combo-lv5 {
+            border-color: #ffd700;
+            box-shadow: 0 0 60px rgba(255, 215, 0, 0.85), 0 0 30px rgba(255, 64, 129, 0.6);
+        }
+
+        /* 画面シェイクアニメーション */
+        @keyframes shakeLight {
+            0%, 100% { transform: translate(0, 0); }
+            25% { transform: translate(-3px, 2px); }
+            50% { transform: translate(3px, -2px); }
+            75% { transform: translate(-2px, -1px); }
+        }
+        @keyframes shakeMedium {
+            0%, 100% { transform: translate(0, 0) rotate(0deg); }
+            20% { transform: translate(-5px, 3px) rotate(-0.8deg); }
+            40% { transform: translate(5px, -3px) rotate(0.8deg); }
+            60% { transform: translate(-4px, -2px) rotate(-0.5deg); }
+            80% { transform: translate(4px, 2px) rotate(0.5deg); }
+        }
+        @keyframes shakeHeavy {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            15% { transform: translate(-7px, 4px) scale(1.015) rotate(-1.2deg); }
+            30% { transform: translate(7px, -4px) scale(1.015) rotate(1.2deg); }
+            45% { transform: translate(-6px, -3px) rotate(-0.8deg); }
+            60% { transform: translate(6px, 3px) rotate(0.8deg); }
+            75% { transform: translate(-3px, 2px); }
+        }
+        .shake-1 { animation: shakeLight 0.22s ease; }
+        .shake-2 { animation: shakeMedium 0.3s ease; }
+        .shake-3 { animation: shakeHeavy 0.38s ease; }
+
+        h1 { margin-top: 0; margin-bottom: 0.3rem; color: #5c6bc0; font-size: 1.7rem; }
+        .badge-mode {
+            display: inline-block;
+            background: #e8eaf6;
+            color: #3f51b5;
+            font-size: 0.75rem;
+            font-weight: bold;
+            padding: 2px 10px;
+            border-radius: 12px;
+            margin-bottom: 0.5rem;
+        }
+        .subtitle { font-size: 0.88rem; color: #666; margin-bottom: 1rem; line-height: 1.5; }
+        
+        .highscore-box {
+            background: #fff8e1;
+            border: 1px solid #ffe082;
+            border-radius: 8px;
+            padding: 0.6rem;
+            margin-bottom: 1rem;
+            font-size: 0.88rem;
+            color: #795548;
+            display: flex;
+            justify-content: space-around;
+        }
+        .highscore-val { font-weight: bold; font-size: 1.05rem; color: #f57c00; }
+
+        .rules-box {
+            text-align: left;
+            background: #f8f9fa;
+            padding: 1rem;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            margin-bottom: 1.2rem;
+            border-left: 4px solid #5c6bc0;
+        }
+        .rules-box ul { margin: 0.5rem 0 0 0; padding-left: 1.2rem; }
+        .rules-box li { margin-bottom: 0.35rem; }
+
+        #game-area { display: none; }
+
+        .lucky-banner {
+            background: linear-gradient(135deg, #fff3e0, #ffe0b2);
+            border: 1px solid #ffb74d;
+            border-radius: 8px;
+            padding: 0.55rem 0.9rem;
+            margin-bottom: 0.8rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.83rem;
+        }
+        .lucky-chars { display: flex; gap: 8px; }
+        .lucky-char-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: white;
+            border: 2px solid #ff9800;
+            color: #e65100;
+            font-weight: bold;
+            font-size: 1rem;
+            transition: all 0.3s;
+        }
+        .lucky-char-badge.active {
+            background: #ff9800;
+            color: white;
+            transform: scale(1.15) rotate(8deg);
+            box-shadow: 0 2px 10px rgba(255, 152, 0, 0.6);
+        }
+
+        /* ステータスバー＋コンボメーター */
+        .status-bar {
+            background: #eef4ff;
+            padding: 0.7rem 0.5rem;
+            border-radius: 10px;
+            margin-bottom: 0.8rem;
+            border: 1px solid #d0e1ff;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: all 0.3s ease;
+        }
+        .status-item { flex: 1; }
+        .status-label { font-size: 0.72rem; color: #666; }
+        .next-char {
+            font-size: 1.85rem;
+            font-weight: bold;
+            color: #d32f2f;
+            display: block;
+            line-height: 1.1;
+        }
+        .turn-count { font-size: 1.35rem; font-weight: bold; color: #5c6bc0; }
+
+        /* コンボ表示エリア */
+        .combo-display-box {
+            flex: 1.15;
+            border-left: 1px solid #d0e1ff;
+            border-right: 1px solid #d0e1ff;
+            padding: 0 4px;
+        }
+        .combo-num {
+            font-size: 1.55rem;
+            font-weight: 900;
+            color: #9e9e9e;
+            display: inline-block;
+            line-height: 1.1;
+            transition: color 0.2s, transform 0.2s;
+        }
+        .combo-num.pop {
+            animation: comboPop 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes comboPop {
+            0% { transform: scale(0.7); }
+            50% { transform: scale(1.45); }
+            100% { transform: scale(1); }
+        }
+        .combo-lv1 .combo-num { color: #1e88e5; }
+        .combo-lv2 .combo-num { color: #f57c00; text-shadow: 0 0 8px rgba(255, 152, 0, 0.4); }
+        .combo-lv3 .combo-num { color: #d81b60; text-shadow: 0 0 10px rgba(233, 30, 99, 0.5); }
+        .combo-lv4 .combo-num {
+            background: linear-gradient(90deg, #ff1744, #ff9100, #00e676, #2979ff, #d500f9);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 2px 4px rgba(0,0,0,0.15));
+        }
+        .combo-lv5 .combo-num {
+            background: linear-gradient(90deg, #ffd700, #ff1744, #00e5ff, #ffd700);
+            background-size: 200% auto;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: shineText 1s linear infinite;
+            filter: drop-shadow(0 0 6px rgba(255, 215, 0, 0.8));
+        }
+        @keyframes shineText {
+            to { background-position: 200% center; }
+        }
+
+        .combo-sub {
+            font-size: 0.68rem;
+            font-weight: bold;
+            color: #777;
+            display: block;
+            margin-top: 2px;
+        }
+
+        .chain-box {
+            text-align: left;
+            background: #fafafa;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 8px 10px;
+            min-height: 54px;
+            max-height: 110px;
+            overflow-y: auto;
+            margin-bottom: 0.8rem;
+            font-size: 0.88rem;
+            line-height: 1.8;
+        }
+        .chain-chip {
+            display: inline-block;
+            background: white;
+            border: 1px solid #ccc;
+            padding: 2px 8px;
+            border-radius: 14px;
+            font-weight: bold;
+            color: #333;
+            animation: chipAppear 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes chipAppear {
+            0% { transform: scale(0.5); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .chain-chip.can-close {
+            background: #e8f5e9;
+            border-color: #4caf50;
+            color: #2e7d32;
+            cursor: pointer;
+            box-shadow: 0 1px 4px rgba(76, 175, 80, 0.3);
+        }
+        .chain-chip.can-close:hover { background: #c8e6c9; }
+        .chain-arrow { color: #999; margin: 0 3px; font-weight: bold; }
+
+        .deck-label {
+            text-align: left;
+            font-size: 0.8rem;
+            font-weight: bold;
+            color: #555;
+            margin-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .card-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            margin-bottom: 1rem;
+        }
+        .word-card {
+            background: white;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            padding: 10px 6px;
+            cursor: pointer;
+            transition: all 0.15s;
+            position: relative;
+            user-select: none;
+        }
+        .word-card:hover:not(.disabled):not(.used) {
+            border-color: #5c6bc0;
+            transform: translateY(-3px) scale(1.02);
+            box-shadow: 0 6px 14px rgba(92, 107, 192, 0.22);
+        }
+        .word-card:active:not(.disabled):not(.used) {
+            transform: scale(0.94);
+        }
+        .word-card.playable {
+            border-color: #5c6bc0;
+            background: #f5f7ff;
+        }
+        /* 高コンボ時のプレイ可能カード強調 */
+        .combo-lv2 .word-card.playable {
+            border-color: #ff9800;
+            background: #fff8e1;
+        }
+        .combo-lv3 .word-card.playable,
+        .combo-lv4 .word-card.playable,
+        .combo-lv5 .word-card.playable {
+            border-color: #e91e63;
+            background: linear-gradient(135deg, #fff0f5, #f3e5f5);
+            box-shadow: 0 2px 10px rgba(233, 30, 99, 0.18);
+        }
+
+        .word-card.close-target {
+            border-color: #4caf50;
+            background: #e8f5e9;
+            animation: pulse 1.2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.55); transform: scale(1); }
+            50% { box-shadow: 0 0 0 7px rgba(76, 175, 80, 0); transform: scale(1.03); }
+        }
+        .word-card.used {
+            background: #f5f5f5;
+            border-color: #e0e0e0;
+            color: #aaa;
+        }
+        .word-card.disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
+        }
+        .card-word {
+            font-size: 0.98rem;
+            font-weight: bold;
+            display: block;
+            margin-bottom: 3px;
+        }
+        .card-meta {
+            font-size: 0.7rem;
+            color: #777;
+            display: flex;
+            justify-content: center;
+            gap: 4px;
+            align-items: center;
+        }
+        .tag-lucky {
+            background: #ff9800;
+            color: white;
+            padding: 1px 5px;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+        .tag-close {
+            background: #4caf50;
+            color: white;
+            padding: 1px 5px;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+        .tag-used {
+            background: #9e9e9e;
+            color: white;
+            padding: 1px 5px;
+            border-radius: 6px;
+        }
+
+        .action-row {
+            display: flex;
+            gap: 8px;
+        }
+        button {
+            padding: 11px 14px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            cursor: pointer;
+            border: none;
+            border-radius: 8px;
+            transition: transform 0.1s, background 0.2s;
+        }
+        button:active { transform: scale(0.98); }
+        .btn-undo {
+            background: #eceff1;
+            color: #455a64;
+            flex: 1.3;
+        }
+        .btn-undo:hover:not(:disabled) { background: #cfd8dc; }
+        .btn-undo:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn-undo.has-penalty {
+            background: #fff3e0;
+            color: #e65100;
+            border: 1px solid #ffcc80;
+        }
+        .btn-giveup {
+            background: #ffebee;
+            color: #c62828;
+            flex: 1;
+        }
+        .btn-giveup:hover { background: #ffcdd2; }
+        .btn-start { background-color: #5c6bc0; color: white; font-size: 1.1rem; padding: 14px 28px; width: 100%; }
+        .btn-start:hover { background-color: #3f51b5; }
+        .btn-copy {
+            background-color: #f0f4f8;
+            color: #5c6bc0;
+            border: 1px solid #c5cae9;
+            font-size: 0.9rem;
+            padding: 10px 16px;
+            width: 100%;
+            margin-bottom: 10px;
+        }
+        .btn-copy:hover { background-color: #e8eaf6; }
+
+        #result-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.65);
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            padding: 1rem;
+            box-sizing: border-box;
+        }
+        .modal-content {
+            background: white;
+            padding: 1.6rem;
+            border-radius: 16px;
+            text-align: center;
+            width: 100%;
+            max-width: 430px;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            animation: modalPop 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes modalPop {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .rank-badge {
+            display: inline-block;
+            padding: 5px 14px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 1rem;
+            margin-bottom: 0.4rem;
+        }
+        .rank-S { background: linear-gradient(45deg, #ffd700, #ff9800); color: white; box-shadow: 0 4px 12px rgba(255, 152, 0, 0.4); }
+        .rank-A { background: #e53935; color: white; }
+        .rank-B { background: #1e88e5; color: white; }
+        .rank-C { background: #43a047; color: white; }
+        .rank-D { background: #757575; color: white; }
+
+        .score-big { font-size: 3rem; color: #ff9800; font-weight: bold; margin: 4px 0; line-height: 1; }
+        .new-record { color: #e53935; font-weight: bold; font-size: 0.85rem; margin-bottom: 8px; display: none; }
+        
+        .loop-diagram {
+            background: #f4f8ff;
+            border: 1px solid #d0e2ff;
+            border-radius: 10px;
+            padding: 10px;
+            margin: 10px 0;
+            text-align: left;
+            font-size: 0.85rem;
+            line-height: 1.7;
+        }
+        .diagram-label {
+            font-size: 0.75rem;
+            font-weight: bold;
+            color: #5c6bc0;
+            margin-bottom: 4px;
+            display: block;
+        }
+        .node-detour {
+            display: inline-block;
+            background: #eeeeee;
+            color: #888;
+            padding: 1px 6px;
+            border-radius: 4px;
+            text-decoration: line-through;
+            font-size: 0.8rem;
+        }
+        .node-loop {
+            display: inline-block;
+            background: #e8f5e9;
+            border: 1px solid #81c784;
+            color: #2e7d32;
+            font-weight: bold;
+            padding: 2px 7px;
+            border-radius: 6px;
+        }
+        .node-loop.has-lucky {
+            background: #fff3e0;
+            border-color: #ffb74d;
+            color: #e65100;
+        }
+        .node-close {
+            display: inline-block;
+            background: #4caf50;
+            color: white;
+            font-weight: bold;
+            padding: 2px 7px;
+            border-radius: 6px;
+        }
+        .arrow { color: #999; margin: 0 3px; font-weight: bold; }
+
+        .score-breakdown {
+            text-align: left;
+            font-size: 0.83rem;
+            background: #f8f9fa;
+            padding: 10px 12px;
+            border-radius: 8px;
+            margin: 0.8rem 0;
+            line-height: 1.6;
+        }
+        .penalty { color: #d32f2f; }
+        .bonus-mult { color: #e65100; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<canvas id="fx-canvas"></canvas>
+
+<div class="container" id="main-container">
+    <span class="badge-mode">🧩 カード選択パズル版</span>
+    <h1>🔁 ループしりとり</h1>
+    <p class="subtitle">配られた15枚の単語カードから選んで巨大な「輪」を作れ！</p>
+
+    <div class="highscore-box">
+        <div>🏆 ハイスコア: <span id="best-score" class="highscore-val">0</span> 点</div>
+        <div>🔗 最長ループ: <span id="best-loop" class="highscore-val">0</span> 枚</div>
+    </div>
+
+    <div id="start-screen">
+        <div class="rules-box">
+            <strong>📜 パズル編のルール</strong>
+            <ul>
+                <li>毎回ランダムに配られる <strong>15枚の単語カード</strong> をタップして繋げます</li>
+                <li>必ず<strong>最低1つ以上のループが作れる手札</strong>が配られます</li>
+                <li><strong>4枚以上のループ</strong>（緑色に光るカードを再タップ）でクリア！</li>
+                <li>連続で繋げると<strong>コンボ演出＆ボーナス</strong>が加速！<strong>「1手戻る」</strong>とコンボが途切れ、1回につき <strong>-50点</strong> かかります</li>
+            </ul>
+        </div>
+        <button id="btn-start-main" class="btn-start" type="button">パズルを開始する</button>
+    </div>
+
+    <div id="game-area">
+        <div class="lucky-banner">
+            <div style="text-align:left;">
+                <strong style="color:#e65100;">✨ ラッキー文字</strong><br>
+                <span style="font-size:0.75rem; color:#795548;">輪に含めると1文字につき <strong>×1.3倍</strong>！</span>
+            </div>
+            <div class="lucky-chars" id="lucky-chars-display"></div>
+        </div>
+
+        <div class="status-bar">
+            <div class="status-item">
+                <div class="status-label">次に繋げる文字</div>
+                <span id="next-char-display" class="next-char">自由</span>
+            </div>
+            <div class="status-item combo-display-box">
+                <div class="status-label">連続コンボ</div>
+                <span id="combo-num-display" class="combo-num">0</span>
+                <span id="combo-sub-display" class="combo-sub">COMBO</span>
+            </div>
+            <div class="status-item">
+                <div class="status-label">繋げた枚数</div>
+                <span id="turn-display" class="turn-count">0</span> / 15
+            </div>
+        </div>
+
+        <div class="chain-box" id="chain-box">
+            <span style="color:#999;">下のカードをタップしてスタート！</span>
+        </div>
+
+        <div class="deck-label">
+            <span>🃏 手札カード（タップで選択）</span>
+            <span id="playable-count" style="color:#5c6bc0;"></span>
+        </div>
+        <div class="card-grid" id="card-grid"></div>
+
+        <div class="action-row">
+            <button id="btn-undo" class="btn-undo" type="button" disabled>↩ 1手戻る (-50点)</button>
+            <button id="btn-giveup" class="btn-giveup" type="button">🏳 ギブアップ</button>
+        </div>
+    </div>
+</div>
+
+<div id="result-modal">
+    <div class="modal-content">
+        <div id="rank-badge" class="rank-badge">ランク</div>
+        <h2 id="end-title" style="margin: 4px 0; font-size:1.3rem;">ゲーム終了</h2>
+        <div class="score-big" id="final-score">0</div>
+        <div id="new-record" class="new-record">🎉 NEW RECORD! ハイスコア更新！</div>
+        
+        <div class="loop-diagram" id="loop-diagram"></div>
+
+        <div class="score-breakdown" id="score-details"></div>
+        <button id="btn-copy" class="btn-copy" type="button">📋 結果をコピーしてシェア</button>
+        <button id="btn-retry" class="btn-start" type="button">新しい手札で遊ぶ</button>
+    </div>
+</div>
+
+<script>
+(function() {
+    var MIN_LOOP_TURNS = 4;
+    var DECK_SIZE = 15;
+    var UNDO_PENALTY_PER_USE = 50;
+
+    var WORD_DICTIONARY = [
+        // あ行
+        'あひる', 'あり', 'あめ', 'あさがお', 'あらし', 'あしか', 'あんず',
+        'いるか', 'いちご', 'いす', 'いか', 'いぬ', 'いもり', 'いわし',
+        'うさぎ', 'うみ', 'うし', 'うちわ', 'うぐいす', 'うなぎ',
+        'えび', 'えのき', 'えんぴつ', 'えだまめ', 'えほん',
+        'おにぎり', 'おおかみ', 'おたまじゃくし', 'おりがみ', 'おくら', 'おむらいす',
+        // か行
+        'からす', 'かえる', 'かめ', 'かば', 'かに', 'かぼちゃ', 'かさ', 'かもめ',
+        'きつね', 'きりん', 'きのこ', 'きつつき', 'きゅうり', 'きんぎょ',
+        'くじら', 'くま', 'くり', 'くるま', 'くじゃく', 'くも',
+        'けむし', 'けいと', 'けしごむ',
+        'こあら', 'こま', 'こいのぼり', 'こおろぎ', 'こんぶ',
+        // さ行
+        'さる', 'さくら', 'さめ', 'さかな', 'さそり', 'さつまいも',
+        'しまうま', 'しか', 'しゃち', 'しんぶん', 'しいたけ', 'しろくま',
+        'すいか', 'すずめ', 'すし', 'すな', 'すずらん', 'すみれ',
+        'せみ', 'せろり', 'せいたかあわだちそう',
+        'そら', 'そば', 'そり',
+        // た行
+        'たぬき', 'たまご', 'たこ', 'たい', 'たんぽぽ', 'たけのこ',
+        'ちーず', 'ちきゅう', 'ちょうちょ', 'ちくわ',
+        'つばめ', 'つみき', 'つくし', 'つな', 'つる',
+        'てんとむし', 'てぶくろ', 'てがみ', 'てんぷら',
+        'とら', 'とんぼ', 'とまと', 'とかげ', 'とけい',
+        // な行
+        'なまず', 'なす', 'なめくじ', 'なのはな',
+        'にわとり', 'にじ', 'にんじん', 'にしん',
+        'ぬま', 'ぬいぐるみ',
+        'ねこ', 'ねずみ', 'ねぎ', 'ねっくれす',
+        'のり', 'のこぎり', 'のはら',
+        // は行
+        'はと', 'はむすたー', 'はなび', 'はち', 'はくさい',
+        'ひつじ', 'ひまわり', 'ひよこ', 'ひとで', 'ひょう',
+        'ふくろう', 'ふね', 'ふじさん', 'ぶどう', 'ぶた',
+        'へび', 'へちま', 'へりこぷたー',
+        'ほたる', 'ほし', 'ほうれんそう', 'ほたて',
+        // ま行
+        'まくら', 'まぐろ', 'まめ', 'まつぼっくり', 'まんぼう',
+        'みかん', 'みつばち', 'みみず', 'みずうみ',
+        'むし', 'むささび', 'むらさき',
+        'めだか', 'めろん', 'めがね',
+        'もも', 'もぐら', 'もみじ', 'もんしろちょう',
+        // や行
+        'やぎ', 'やま', 'やきいも', 'やどかり',
+        'ゆき', 'ゆり', 'ゆびわ',
+        'よっと', 'よぞら',
+        // ら行・わ行
+        'らいおん', 'らっこ', 'らくだ', 'らっぱ', 'らーめん',
+        'りんご', 'りす', 'りぼん',
+        'るびー', 'るすばん',
+        'れもん', 'れっさーぱんだ', 'れんこん',
+        'ろば', 'ろけっと',
+        'わに', 'わかめ', 'わし', 'わらび'
+    ];
+
+    var CLEAN_WORDS = WORD_DICTIONARY.filter(function(w) {
+        return w.slice(-1) !== 'ん' && w.length >= 2;
+    });
+
+    var deck = [];
+    var chain = [];
+    var luckyChars = [];
+    var undoCount = 0;
+    var currentCombo = 0;
+    var maxCombo = 0;
+    var startTime = 0;
+    var isPlaying = false;
+    var audioCtx = null;
+    var lastShareText = '';
+
+    // ==========================================
+    // パーティクル＆ドーパミン演出システム
+    // ==========================================
+    var canvas = document.getElementById('fx-canvas');
+    var ctx = canvas ? canvas.getContext('2d') : null;
+    var particles = [];
+    var animFrameId = null;
+
+    function resizeCanvas() {
+        if (!canvas) return;
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function spawnParticles(x, y, count, comboLevel, isLucky) {
+        if (!ctx) return;
+        var palettes = [
+            ['#64b5f6', '#4dd0e1', '#81c784'], // lv0-1
+            ['#ffb74d', '#ff8a65', '#ffd54f', '#fff176'], // lv2
+            ['#ff4081', '#ff5252', '#ffab40', '#ea80fc'], // lv3
+            ['#ff1744', '#ff9100', '#ffea00', '#00e676', '#00b0ff', '#d500f9'], // lv4
+            ['#ffd700', '#fff59d', '#ff4081', '#00e5ff', '#ffffff'] // lv5
+        ];
+        var colors = palettes[Math.min(comboLevel, palettes.length - 1)];
+        if (isLucky) {
+            colors = colors.concat(['#ffd700', '#ff9800', '#ffffff']);
+        }
+
+        for (var i = 0; i < count; i++) {
+            var angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+            var speed = (3 + Math.random() * 6) * (1 + comboLevel * 0.18);
+            var isStar = (comboLevel >= 2 && Math.random() < 0.45) || isLucky;
+            particles.push({
+                x: x,
+                y: y,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed - (1.5 + comboLevel * 0.4),
+                gravity: 0.18 + Math.random() * 0.08,
+                size: (4 + Math.random() * 5) * (1 + comboLevel * 0.1),
+                color: colors[Math.floor(Math.random() * colors.length)],
+                alpha: 1,
+                decay: 0.016 + Math.random() * 0.012,
+                rotation: Math.random() * Math.PI * 2,
+                vRot: (Math.random() - 0.5) * 0.25,
+                shape: isStar ? 'star' : (Math.random() < 0.5 ? 'circle' : 'rect')
+            });
+        }
+        if (!animFrameId) {
+            updateParticles();
+        }
+    }
+
+    function drawStar(cx, cy, spikes, outerR, innerR) {
+        var rot = Math.PI / 2 * 3;
+        var x = cx;
+        var y = cy;
+        var step = Math.PI / spikes;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - outerR);
+        for (var i = 0; i < spikes; i++) {
+            x = cx + Math.cos(rot) * outerR;
+            y = cy + Math.sin(rot) * outerR;
+            ctx.lineTo(x, y);
+            rot += step;
+            x = cx + Math.cos(rot) * innerR;
+            y = cy + Math.sin(rot) * innerR;
+            ctx.lineTo(x, y);
+            rot += step;
+        }
+        ctx.lineTo(cx, cy - outerR);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    function updateParticles() {
+        if (!ctx || !canvas) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (var i = particles.length - 1; i >= 0; i--) {
+            var p = particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += p.gravity;
+            p.vx *= 0.98;
+            p.rotation += p.vRot;
+            p.alpha -= p.decay;
+
+            if (p.alpha <= 0) {
+                particles.splice(i, 1);
+                continue;
+            }
+
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, p.alpha);
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rotation);
+            ctx.fillStyle = p.color;
+
+            if (p.shape === 'star') {
+                drawStar(0, 0, 5, p.size * 1.2, p.size * 0.5);
+            } else if (p.shape === 'rect') {
+                ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+            } else {
+                ctx.beginPath();
+                ctx.arc(0, 0, p.size * 0.6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        if (particles.length > 0) {
+            animFrameId = requestAnimationFrame(updateParticles);
+        } else {
+            animFrameId = null;
+        }
+    }
+
+    function showFloatingCombo(x, y, combo, level, isLucky) {
+        if (combo < 2 && !isLucky) return;
+        var el = document.createElement('div');
+        el.className = 'floating-combo';
+        el.style.left = x + 'px';
+        el.style.top = (y - 10) + 'px';
+
+        var label = '';
+        var fontSize = 1.15 + Math.min(combo, 15) * 0.08;
+        var color = '#1e88e5';
+
+        if (level === 1) {
+            label = combo + ' COMBO!';
+            color = '#1e88e5';
+        } else if (level === 2) {
+            label = combo + ' COMBO! 🔥';
+            color = '#f57c00';
+        } else if (level === 3) {
+            label = combo + ' COMBO!! ⚡GREAT!';
+            color = '#e91e63';
+        } else if (level === 4) {
+            label = combo + ' COMBO!! 🌈FEVER!!';
+            color = '#9c27b0';
+        } else if (level >= 5) {
+            label = combo + ' COMBO!! 👑GODLIKE!!';
+            color = '#ff6f00';
+        } else if (isLucky) {
+            label = '✨ LUCKY!';
+            color = '#ff9800';
+        }
+
+        if (isLucky && combo >= 2) {
+            label += ' ✨LUCKY!';
+        }
+
+        el.textContent = label;
+        el.style.fontSize = fontSize + 'rem';
+        el.style.color = color;
+        document.body.appendChild(el);
+
+        setTimeout(function() {
+            if (el.parentNode) el.parentNode.removeChild(el);
+        }, 980);
+    }
+
+    function getComboLevel(combo) {
+        if (combo >= 13) return 5;
+        if (combo >= 10) return 4;
+        if (combo >= 7) return 3;
+        if (combo >= 4) return 2;
+        if (combo >= 2) return 1;
+        return 0;
+    }
+
+    function updateFeverTheme(combo, triggerShake) {
+        var level = getComboLevel(combo);
+        var container = document.getElementById('main-container');
+        var levels = ['combo-lv1', 'combo-lv2', 'combo-lv3', 'combo-lv4', 'combo-lv5'];
+
+        levels.forEach(function(cls) {
+            document.body.classList.remove(cls);
+            if (container) container.classList.remove(cls);
+        });
+
+        if (level > 0) {
+            var activeCls = 'combo-lv' + level;
+            document.body.classList.add(activeCls);
+            if (container) container.classList.add(activeCls);
+        }
+
+        if (triggerShake && container && level >= 2) {
+            container.classList.remove('shake-1', 'shake-2', 'shake-3');
+            void container.offsetWidth; // reflow
+            if (level === 2) container.classList.add('shake-1');
+            else if (level === 3 || level === 4) container.classList.add('shake-2');
+            else if (level >= 5) container.classList.add('shake-3');
+        }
+
+        // スマホバイブレーション
+        if (triggerShake && navigator.vibrate) {
+            if (level === 1) navigator.vibrate(15);
+            else if (level === 2) navigator.vibrate(25);
+            else if (level === 3) navigator.vibrate([30, 20, 30]);
+            else if (level >= 4) navigator.vibrate([40, 20, 40, 20, 60]);
+        }
+    }
+
+    // ==========================================
+    // ストレージ＆サウンド（コンボ音階上昇対応）
+    // ==========================================
+    function getStorage(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+    function setStorage(key, val) {
+        try { localStorage.setItem(key, val); } catch (e) {}
+    }
+
+    function playTone(freq, type, duration, delay, vol) {
+        if (delay === undefined) delay = 0;
+        if (vol === undefined) vol = 0.1;
+        try {
+            if (!audioCtx) {
+                var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) audioCtx = new AudioContextClass();
+            }
+            if (!audioCtx) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            var osc = audioCtx.createOscillator();
+            var gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime + delay);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(audioCtx.currentTime + delay);
+            osc.stop(audioCtx.currentTime + delay + duration);
+        } catch (e) {}
+    }
+
+    var sfx = {
+        comboPlay: function(combo, isLucky) {
+            // メジャースケールに沿って音程がどんどん上がる
+            var scaleSemitones = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24];
+            var idx = Math.min(Math.max(0, combo - 1), scaleSemitones.length - 1);
+            var semitone = scaleSemitones[idx];
+            var baseFreq = 440 * Math.pow(2, semitone / 12);
+
+            playTone(baseFreq, 'sine', 0.14, 0, 0.11);
+            playTone(baseFreq * 1.25, 'triangle', 0.16, 0.04, 0.08);
+
+            // 高コンボになるほど和音・キラキラ倍音を追加
+            if (combo >= 4) {
+                playTone(baseFreq * 1.5, 'sine', 0.2, 0.07, 0.08);
+            }
+            if (combo >= 7) {
+                playTone(baseFreq * 2, 'sine', 0.25, 0.1, 0.07);
+            }
+            if (isLucky) {
+                playTone(baseFreq * 2, 'triangle', 0.15, 0.06, 0.09);
+                playTone(baseFreq * 2.5, 'sine', 0.24, 0.12, 0.09);
+            }
+        },
+        undo: function() {
+            playTone(320, 'sawtooth', 0.12, 0, 0.09);
+            playTone(230, 'sawtooth', 0.16, 0.07, 0.09);
+        },
+        win: function() {
+            var notes = [523.25, 659.25, 783.99, 1046.50, 1318.51];
+            notes.forEach(function(n, i) {
+                playTone(n, 'triangle', 0.22 + i * 0.06, i * 0.09, 0.12);
+            });
+        },
+        lose: function() {
+            playTone(300, 'sawtooth', 0.2, 0, 0.09);
+            playTone(250, 'sawtooth', 0.4, 0.2, 0.09);
+        }
+    };
+
+    // ==========================================
+    // ゲームロジック
+    // ==========================================
+    function getEffectiveLastChar(word) {
+        var smallMap = {'ゃ':'や', 'ゅ':'ゆ', 'ょ':'よ', 'ぁ':'あ', 'ぃ':'い', 'ぅ':'う', 'ぇ':'え', 'ぉ':'お', 'っ':'つ', 'ゎ':'わ'};
+        var vowelMap = {
+            'あ':'あ','か':'あ','さ':'あ','た':'あ','な':'あ','は':'あ','ま':'あ','や':'あ','ら':'あ','わ':'あ','が':'あ','ざ':'あ','だ':'あ','ば':'あ','ぱ':'あ',
+            'い':'い','き':'い','し':'い','ち':'い','に':'い','ひ':'い','み':'い','り':'い','ぎ':'い','じ':'い','ぢ':'い','び':'い','ぴ':'い',
+            'う':'う','く':'う','す':'う','つ':'う','ぬ':'う','ふ':'う','む':'う','ゆ':'う','る':'う','ぐ':'う','ず':'う','づ':'う','ぶ':'う','ぷ':'う',
+            'え':'え','け':'え','せ':'え','て':'え','ね':'え','へ':'え','め':'え','れ':'え','げ':'え','ぜ':'え','で':'え','べ':'え','ぺ':'え',
+            'お':'お','こ':'お','そ':'お','と':'お','の':'お','ほ':'お','も':'お','よ':'お','ろ':'お','を':'お','ご':'お','ぞ':'お','ど':'お','ぼ':'お','ぽ':'お'
+        };
+        var last = word.slice(-1);
+        if (last === 'ー' && word.length >= 2) {
+            var prev = word.slice(-2, -1);
+            if (smallMap[prev]) prev = smallMap[prev];
+            return vowelMap[prev] || prev;
+        }
+        if (smallMap[last]) return smallMap[last];
+        return last;
+    }
+
+    function generateSolvableDeck() {
+        var wordsByFirst = {};
+        CLEAN_WORDS.forEach(function(w) {
+            var f = w.charAt(0);
+            if (!wordsByFirst[f]) wordsByFirst[f] = [];
+            wordsByFirst[f].push(w);
+        });
+
+        var guaranteedLoop = [];
+        for (var attempt = 0; attempt < 100; attempt++) {
+            var startWord = CLEAN_WORDS[Math.floor(Math.random() * CLEAN_WORDS.length)];
+            var path = [startWord];
+            var targetLen = 5 + Math.floor(Math.random() * 3);
+            var ok = true;
+
+            for (var step = 1; step < targetLen; step++) {
+                var prevLast = getEffectiveLastChar(path[path.length - 1]);
+                var candidates = (wordsByFirst[prevLast] || []).filter(function(w) {
+                    return path.indexOf(w) === -1;
+                });
+                if (candidates.length === 0) {
+                    ok = false;
+                    break;
+                }
+                if (step === targetLen - 1) {
+                    var startFirst = startWord.charAt(0);
+                    var closers = candidates.filter(function(w) {
+                        return getEffectiveLastChar(w) === startFirst;
+                    });
+                    if (closers.length > 0) {
+                        path.push(closers[Math.floor(Math.random() * closers.length)]);
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                } else {
+                    path.push(candidates[Math.floor(Math.random() * candidates.length)]);
+                }
+            }
+
+            if (ok && path.length >= MIN_LOOP_TURNS) {
+                guaranteedLoop = path;
+                break;
+            }
+        }
+
+        if (guaranteedLoop.length < MIN_LOOP_TURNS) {
+            guaranteedLoop = ['りんご', 'ごりら', 'らっぱ', 'ぱせり'];
+        }
+
+        var selected = guaranteedLoop.slice();
+        var pool = CLEAN_WORDS.filter(function(w) { return selected.indexOf(w) === -1; });
+
+        while (selected.length < DECK_SIZE && pool.length > 0) {
+            var activeLastChars = selected.map(function(w) { return getEffectiveLastChar(w); });
+            var connectedPool = pool.filter(function(w) {
+                return activeLastChars.indexOf(w.charAt(0)) !== -1;
+            });
+
+            var pickFrom = (connectedPool.length > 0 && Math.random() < 0.75) ? connectedPool : pool;
+            var chosen = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+            selected.push(chosen);
+            pool.splice(pool.indexOf(chosen), 1);
+        }
+
+        for (var i = selected.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = selected[i];
+            selected[i] = selected[j];
+            selected[j] = tmp;
+        }
+
+        return selected.map(function(w, idx) {
+            return {
+                id: idx,
+                word: w,
+                first: w.charAt(0),
+                last: getEffectiveLastChar(w)
+            };
+        });
+    }
+
+    function pickLuckyCharsFromDeck(deckItems) {
+        var charCounts = {};
+        deckItems.forEach(function(item) {
+            var seen = {};
+            for (var i = 0; i < item.word.length; i++) {
+                var ch = item.word.charAt(i);
+                if (!seen[ch]) {
+                    seen[ch] = true;
+                    charCounts[ch] = (charCounts[ch] || 0) + 1;
+                }
+            }
+        });
+        var candidates = Object.keys(charCounts).filter(function(ch) {
+            return charCounts[ch] >= 2;
+        });
+        if (candidates.length < 2) {
+            candidates = Object.keys(charCounts);
+        }
+        var picked = [];
+        for (var k = 0; k < 2 && candidates.length > 0; k++) {
+            var r = Math.floor(Math.random() * candidates.length);
+            picked.push(candidates.splice(r, 1)[0]);
+        }
+        return picked;
+    }
+
+    function getMatchedLuckyChars(word) {
+        return luckyChars.filter(function(ch) { return word.indexOf(ch) !== -1; });
+    }
+
+    function loadHighScores() {
+        var bestScore = getStorage('loopPuzzle_bestScore') || 0;
+        var bestLoop = getStorage('loopPuzzle_bestLoop') || 0;
+        var bestScoreEl = document.getElementById('best-score');
+        var bestLoopEl = document.getElementById('best-loop');
+        if (bestScoreEl) bestScoreEl.textContent = bestScore;
+        if (bestLoopEl) bestLoopEl.textContent = bestLoop;
+    }
+
+    function startGame() {
+        deck = generateSolvableDeck();
+        luckyChars = pickLuckyCharsFromDeck(deck);
+        chain = [];
+        undoCount = 0;
+        currentCombo = 0;
+        maxCombo = 0;
+        startTime = Date.now();
+        isPlaying = true;
+
+        updateFeverTheme(0, false);
+
+        var resultModal = document.getElementById('result-modal');
+        var startScreen = document.getElementById('start-screen');
+        var gameArea = document.getElementById('game-area');
+        var btnCopy = document.getElementById('btn-copy');
+
+        if (resultModal) resultModal.style.display = 'none';
+        if (startScreen) startScreen.style.display = 'none';
+        if (gameArea) gameArea.style.display = 'block';
+        if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
+
+        renderGame();
+    }
+
+    function selectCard(cardIndex, event) {
+        if (!isPlaying) return;
+        var card = deck[cardIndex];
+        if (!card) return;
+
+        // クリック座標取得（演出用）
+        var fxX = window.innerWidth / 2;
+        var fxY = window.innerHeight / 2;
+        if (event && event.clientX) {
+            fxX = event.clientX;
+            fxY = event.clientY;
+        }
+
+        if (chain.length === 0) {
+            var hits0 = getMatchedLuckyChars(card.word);
+            currentCombo = 1;
+            if (currentCombo > maxCombo) maxCombo = currentCombo;
+            sfx.comboPlay(currentCombo, hits0.length > 0);
+            spawnParticles(fxX, fxY, hits0.length > 0 ? 18 : 10, 0, hits0.length > 0);
+            if (hits0.length > 0) showFloatingCombo(fxX, fxY, 1, 0, true);
+            chain.push(cardIndex);
+            renderGame(true);
+            return;
+        }
+
+        var lastCard = deck[chain[chain.length - 1]];
+        var expectedChar = lastCard.last;
+
+        if (card.first !== expectedChar) return;
+
+        var loopPos = chain.indexOf(cardIndex);
+        if (loopPos !== -1) {
+            var loopLen = chain.length - loopPos;
+            if (loopLen >= MIN_LOOP_TURNS) {
+                currentCombo++;
+                if (currentCombo > maxCombo) maxCombo = currentCombo;
+                // フィニッシュ特大パーティクル
+                spawnParticles(fxX, fxY, 75, 5, true);
+                spawnParticles(window.innerWidth * 0.25, window.innerHeight * 0.35, 45, 4, true);
+                spawnParticles(window.innerWidth * 0.75, window.innerHeight * 0.35, 45, 4, true);
+                endGame('loop', loopPos, card.word);
+            }
+            return;
+        }
+
+        var hits = getMatchedLuckyChars(card.word);
+        currentCombo++;
+        if (currentCombo > maxCombo) maxCombo = currentCombo;
+
+        var level = getComboLevel(currentCombo);
+        var particleCount = 12 + level * 12 + (hits.length > 0 ? 12 : 0);
+
+        sfx.comboPlay(currentCombo, hits.length > 0);
+        updateFeverTheme(currentCombo, true);
+        spawnParticles(fxX, fxY, particleCount, level, hits.length > 0);
+        showFloatingCombo(fxX, fxY, currentCombo, level, hits.length > 0);
+
+        chain.push(cardIndex);
+        renderGame(true);
+    }
+
+    function undoMove() {
+        if (!isPlaying || chain.length === 0) return;
+        sfx.undo();
+        chain.pop();
+        undoCount++;
+        currentCombo = 0; // 1手戻すとコンボリセット！
+        updateFeverTheme(0, false);
+        renderGame(false);
+    }
+
+    function renderGame(animateCombo) {
+        var nextCharDisplay = document.getElementById('next-char-display');
+        var turnDisplay = document.getElementById('turn-display');
+        var comboNumDisplay = document.getElementById('combo-num-display');
+        var comboSubDisplay = document.getElementById('combo-sub-display');
+        var chainBox = document.getElementById('chain-box');
+        var cardGrid = document.getElementById('card-grid');
+        var luckyDisplay = document.getElementById('lucky-chars-display');
+        var btnUndo = document.getElementById('btn-undo');
+        var playableCountEl = document.getElementById('playable-count');
+
+        var expectedChar = null;
+        if (chain.length > 0) {
+            expectedChar = deck[chain[chain.length - 1]].last;
+        }
+
+        if (nextCharDisplay) {
+            nextCharDisplay.textContent = expectedChar ? expectedChar : '自由';
+            nextCharDisplay.style.color = expectedChar ? '#d32f2f' : '#333';
+        }
+        if (turnDisplay) turnDisplay.textContent = chain.length;
+
+        // コンボ表示の更新
+        if (comboNumDisplay && comboSubDisplay) {
+            comboNumDisplay.textContent = currentCombo;
+            var lv = getComboLevel(currentCombo);
+            var subLabels = ['COMBO', 'NICE!', 'FEVER 🔥', 'GREAT ⚡', 'RAINBOW 🌈', 'GODLIKE 👑'];
+            comboSubDisplay.textContent = subLabels[lv];
+            comboSubDisplay.style.color = lv >= 2 ? '#e65100' : '#777';
+
+            if (animateCombo && currentCombo > 0) {
+                comboNumDisplay.classList.remove('pop');
+                void comboNumDisplay.offsetWidth;
+                comboNumDisplay.classList.add('pop');
+            }
+        }
+
+        if (btnUndo) {
+            btnUndo.disabled = (chain.length === 0);
+            if (undoCount > 0) {
+                btnUndo.textContent = '↩ 1手戻る (' + undoCount + '回 / -' + (undoCount * UNDO_PENALTY_PER_USE) + '点)';
+                btnUndo.classList.add('has-penalty');
+            } else {
+                btnUndo.textContent = '↩ 1手戻る (-' + UNDO_PENALTY_PER_USE + '点)';
+                btnUndo.classList.remove('has-penalty');
+            }
+        }
+
+        if (luckyDisplay) {
+            var joinedChain = chain.map(function(idx) { return deck[idx].word; }).join('');
+            luckyDisplay.innerHTML = luckyChars.map(function(ch) {
+                var active = joinedChain.indexOf(ch) !== -1;
+                return '<span class="lucky-char-badge ' + (active ? 'active' : '') + '">' + ch + '</span>';
+            }).join('');
+        }
+
+        if (chainBox) {
+            if (chain.length === 0) {
+                chainBox.innerHTML = '<span style="color:#999;">下のカードをタップしてスタート！</span>';
+            } else {
+                var chipsHtml = chain.map(function(cardIdx, pos) {
+                    var item = deck[cardIdx];
+                    var loopLen = chain.length - pos;
+                    var canClose = (loopLen >= MIN_LOOP_TURNS) && (item.first === expectedChar);
+                    var cls = canClose ? 'chain-chip can-close' : 'chain-chip';
+                    var titleAttr = canClose ? ' title="クリックで' + loopLen + '枚ループ完成！"' : '';
+                    return '<span class="' + cls + '" data-card-idx="' + cardIdx + '"' + titleAttr + '>' + item.word + '</span>';
+                }).join('<span class="chain-arrow">→</span>');
+                chainBox.innerHTML = chipsHtml;
+                chainBox.scrollTop = chainBox.scrollHeight;
+            }
+        }
+
+        if (cardGrid) {
+            cardGrid.innerHTML = '';
+            var playableCount = 0;
+
+            deck.forEach(function(card, idx) {
+                var div = document.createElement('div');
+                var posInChain = chain.indexOf(idx);
+                var isUsed = (posInChain !== -1);
+                var loopLen = isUsed ? (chain.length - posInChain) : 0;
+                var isCloseTarget = isUsed && (loopLen >= MIN_LOOP_TURNS) && (card.first === expectedChar);
+                var isPlayable = (!isUsed) && (expectedChar === null || card.first === expectedChar);
+
+                if (isCloseTarget || isPlayable) playableCount++;
+
+                var classes = ['word-card'];
+                if (isCloseTarget) {
+                    classes.push('close-target');
+                } else if (isUsed) {
+                    classes.push('used', 'disabled');
+                } else if (isPlayable) {
+                    classes.push('playable');
+                } else {
+                    classes.push('disabled');
+                }
+                div.className = classes.join(' ');
+
+                var hits = getMatchedLuckyChars(card.word);
+                var metaBadges = '';
+                if (isCloseTarget) {
+                    metaBadges += '<span class="tag-close">★' + loopLen + '枚ループ完成!</span>';
+                } else if (isUsed) {
+                    metaBadges += '<span class="tag-used">' + (posInChain + 1) + '手目</span>';
+                } else {
+                    metaBadges += '<span>' + card.first + ' → ' + card.last + '</span>';
+                }
+                if (hits.length > 0 && !isCloseTarget) {
+                    metaBadges += '<span class="tag-lucky">✨' + hits.join('') + '</span>';
+                }
+
+                div.innerHTML = '<span class="card-word">' + card.word + '</span><div class="card-meta">' + metaBadges + '</div>';
+
+                if (isCloseTarget || isPlayable) {
+                    div.addEventListener('click', function(e) {
+                        selectCard(idx, e);
+                    });
+                }
+                cardGrid.appendChild(div);
+            });
+
+            if (playableCountEl) {
+                playableCountEl.textContent = playableCount > 0
+                    ? '選択可能: ' + playableCount + ' 枚'
+                    : '手詰まり！（1手戻るかギブアップ）';
+                playableCountEl.style.color = playableCount > 0 ? '#5c6bc0' : '#d32f2f';
+            }
+        }
+    }
+
+    function getRank(score, isLoop) {
+        if (!isLoop) return { label: 'Dランク：手詰まりパズラー', class: 'rank-D' };
+        if (score >= 2500) return { label: 'Sランク：全カード制覇の天才', class: 'rank-S' };
+        if (score >= 1700) return { label: 'Aランク：ループの魔術師', class: 'rank-A' };
+        if (score >= 1050) return { label: 'Bランク：熟練の輪つなぎ', class: 'rank-B' };
+        return { label: 'Cランク：見習いパズラー', class: 'rank-C' };
+    }
+
+    function endGame(type, loopPos, closingWord) {
+        if (loopPos === undefined) loopPos = -1;
+        if (closingWord === undefined) closingWord = '';
+
+        isPlaying = false;
+        updateFeverTheme(0, false);
+        var elapsedSec = (Date.now() - startTime) / 1000;
+
+        var baseScore = 0;
+        var detourPenalty = 0;
+        var undoPenalty = undoCount * UNDO_PENALTY_PER_USE;
+        var loopChars = 0;
+        var loopTurns = 0;
+        var beforeTurns = 0;
+        var titleText = '';
+        var achievedLuckyChars = [];
+
+        if (type === 'loop') {
+            sfx.win();
+            titleText = '🎉 パズルクリア！';
+            var loopCardIndices = chain.slice(loopPos);
+            loopTurns = loopCardIndices.length;
+            loopChars = loopCardIndices.map(function(i) { return deck[i].word; }).join('').length;
+            beforeTurns = loopPos;
+
+            var loopWordsJoined = loopCardIndices.map(function(i) { return deck[i].word; }).join('');
+            achievedLuckyChars = luckyChars.filter(function(ch) { return loopWordsJoined.indexOf(ch) !== -1; });
+
+            baseScore = loopTurns * 180;
+            detourPenalty = beforeTurns * 30;
+        } else {
+            sfx.lose();
+            titleText = '🏳 ギブアップ';
+            loopTurns = 0;
+            loopChars = chain.map(function(i) { return deck[i].word; }).join('').length;
+            baseScore = chain.length * 20;
+        }
+
+        var charBonus = loopChars * 10;
+        var comboBonus = type === 'loop' ? (maxCombo * 25) : 0;
+        var timeBonus = 0;
+        if (type === 'loop') {
+            if (elapsedSec <= 20) timeBonus = 300;
+            else if (elapsedSec <= 40) timeBonus = 150;
+            else if (elapsedSec <= 60) timeBonus = 50;
+        }
+
+        var multiplier = type === 'loop' ? (1 + achievedLuckyChars.length * 0.3) : 1.0;
+        var rawScore = Math.max(0, baseScore + charBonus + comboBonus + timeBonus - detourPenalty - undoPenalty);
+        var finalScore = Math.round(rawScore * multiplier);
+
+        var prevBestScore = Number(getStorage('loopPuzzle_bestScore') || 0);
+        var prevBestLoop = Number(getStorage('loopPuzzle_bestLoop') || 0);
+        var isNewRecord = false;
+
+        if (finalScore > prevBestScore) {
+            setStorage('loopPuzzle_bestScore', finalScore);
+            isNewRecord = true;
+        }
+        if (loopTurns > prevBestLoop) {
+            setStorage('loopPuzzle_bestLoop', loopTurns);
+        }
+        loadHighScores();
+
+        var rank = getRank(finalScore, type === 'loop');
+        var rankBadge = document.getElementById('rank-badge');
+        if (rankBadge) {
+            rankBadge.textContent = rank.label;
+            rankBadge.className = 'rank-badge ' + rank.class;
+        }
+
+        var diagramEl = document.getElementById('loop-diagram');
+        if (diagramEl) {
+            if (type === 'loop') {
+                var detourIndices = chain.slice(0, loopPos);
+                var loopIndices = chain.slice(loopPos);
+
+                var html = '<span class="diagram-label">🔄 完成したループ経路（' + loopTurns + ' / 15枚の輪）</span>';
+                if (detourIndices.length > 0) {
+                    html += detourIndices.map(function(i) { return '<span class="node-detour">' + deck[i].word + '</span>'; }).join('<span class="arrow">→</span>');
+                    html += '<span class="arrow">→</span>';
+                }
+                html += loopIndices.map(function(i) {
+                    var w = deck[i].word;
+                    var hasLucky = getMatchedLuckyChars(w).length > 0;
+                    return '<span class="node-loop ' + (hasLucky ? 'has-lucky' : '') + '">' + w + '</span>';
+                }).join('<span class="arrow">→</span>');
+                html += '<span class="arrow">→</span><span class="node-close">' + closingWord + '</span>';
+                diagramEl.innerHTML = html;
+
+                var chainText = loopIndices.map(function(i) { return deck[i].word; }).concat([closingWord]).join(' → ');
+                var luckyText = achievedLuckyChars.length > 0 ? '✨ラッキー文字(' + achievedLuckyChars.join('・') + ')達成！' : '';
+                var undoText = undoCount === 0 ? '👑ノーミス達成！' : '↩戻し' + undoCount + '回';
+                lastShareText = '【🧩ループしりとり パズル編】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n' + loopTurns + '/15枚のループ完成！（最大' + maxCombo + 'コンボ） ' + undoText + ' ' + luckyText + '\n' + chainText;
+            } else {
+                var words = chain.map(function(i) { return deck[i].word; });
+                diagramEl.innerHTML = '<span class="diagram-label">📝 選択した履歴（' + chain.length + '枚）</span>' +
+                    (words.length > 0 ? words.join(' → ') : '選択なし');
+                lastShareText = '【🧩ループしりとり パズル編】\nギブアップ（' + chain.length + '枚まで接続）';
+            }
+        }
+
+        var endTitleEl = document.getElementById('end-title');
+        var finalScoreEl = document.getElementById('final-score');
+        var newRecordEl = document.getElementById('new-record');
+        var scoreDetailsEl = document.getElementById('score-details');
+
+        if (endTitleEl) endTitleEl.textContent = titleText;
+        if (finalScoreEl) finalScoreEl.textContent = finalScore;
+        if (newRecordEl) newRecordEl.style.display = isNewRecord ? 'block' : 'none';
+
+        if (scoreDetailsEl) {
+            var luckyBonusLabel = type === 'loop'
+                ? (achievedLuckyChars.length > 0
+                    ? '×' + multiplier.toFixed(1) + '倍（' + achievedLuckyChars.join('・') + ' 達成！）'
+                    : '×1.0倍（お題: ' + luckyChars.join('・') + ' 未達成）')
+                : 'なし';
+
+            scoreDetailsEl.innerHTML =
+                '<div>🔹 基本スコア: <strong>' + baseScore + '</strong> (' + (type === 'loop' ? 'ループ ' + loopTurns + '枚' : '参加点') + ')</div>' +
+                '<div class="penalty">🔹 寄り道ペナルティ: <strong>-' + detourPenalty + '</strong> (ループ前 ' + beforeTurns + '枚)</div>' +
+                '<div class="penalty">🔹 一手戻しペナルティ: <strong>-' + undoPenalty + '</strong> (' + undoCount + '回使用)</div>' +
+                '<div>🔹 文字数ボーナス: <strong>+' + charBonus + '</strong> (' + loopChars + '文字)</div>' +
+                '<div>🔥 最大コンボボーナス: <strong>+' + comboBonus + '</strong> (最大 ' + maxCombo + 'コンボ)</div>' +
+                '<div>🔹 クリアタイムボーナス: <strong>+' + timeBonus + '</strong> (' + elapsedSec.toFixed(1) + '秒)</div>' +
+                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>' + luckyBonusLabel + '</strong></div>';
+        }
+
+        var resultModal = document.getElementById('result-modal');
+        if (resultModal) resultModal.style.display = 'flex';
+    }
+
+    function copyResult() {
+        var btnCopy = document.getElementById('btn-copy');
+        if (!lastShareText) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(lastShareText).then(function() {
+                if (btnCopy) btnCopy.textContent = '✅ クリップボードにコピーしました！';
+            }).catch(function() {
+                alert(lastShareText);
+            });
+        } else {
+            alert(lastShareText);
+        }
+    }
+
+    function init() {
+        loadHighScores();
+        var btnStartMain = document.getElementById('btn-start-main');
+        var btnRetry = document.getElementById('btn-retry');
+        var btnUndo = document.getElementById('btn-undo');
+        var btnGiveup = document.getElementById('btn-giveup');
+        var btnCopy = document.getElementById('btn-copy');
+        var chainBox = document.getElementById('chain-box');
+
+        if (btnStartMain) btnStartMain.addEventListener('click', startGame);
+        if (btnRetry) btnRetry.addEventListener('click', startGame);
+        if (btnUndo) btnUndo.addEventListener('click', undoMove);
+        if (btnGiveup) btnGiveup.addEventListener('click', function() { endGame('giveup'); });
+        if (btnCopy) btnCopy.addEventListener('click', copyResult);
+
+        if (chainBox) {
+            chainBox.addEventListener('click', function(e) {
+                var target = e.target;
+                if (target && target.classList.contains('can-close')) {
+                    var idx = Number(target.getAttribute('data-card-idx'));
+                    selectCard(idx, e);
+                }
+            });
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();
+</script>
+
+</body>
+</html>
