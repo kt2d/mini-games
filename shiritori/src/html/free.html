@@ -332,6 +332,13 @@
         }
         .penalty { color: #d32f2f; }
         .bonus-mult { color: #e65100; font-weight: bold; }
+    /* タッチ遅延対策: ダブルタップズーム待ちを止める */
+    html, body { touch-action: manipulation; }
+    button, .chain-chip {
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .chain-chip { -webkit-user-select: none; }
     </style>
 </head>
 <body>
@@ -897,6 +904,26 @@
         }
     }
 
+    // タッチ遅延対策: pointerup で反応するタップ判定。
+    // 10px 以上動いたらスクロールとして発火させない。キーボード操作は click 経路で受ける。
+    function onTap(el, fn) {
+        var sx = 0, sy = 0, firedAt = 0;
+        el.addEventListener('pointerdown', function(e) {
+            sx = e.clientX; sy = e.clientY;
+        });
+        el.addEventListener('pointerup', function(e) {
+            var dx = e.clientX - sx, dy = e.clientY - sy;
+            if (dx * dx + dy * dy < 100) {
+                firedAt = Date.now();
+                fn(e);
+            }
+        });
+        el.addEventListener('pointercancel', function() { firedAt = 0; });
+        el.addEventListener('click', function(e) {
+            if (Date.now() - firedAt > 500) fn(e);
+        });
+    }
+
     function init() {
         loadHighScores();
         var btnStartMain = document.getElementById('btn-start-main');
@@ -905,9 +932,9 @@
         var btnCopy = document.getElementById('btn-copy');
         var inputEl = document.getElementById('word-input');
 
-        if (btnStartMain) btnStartMain.addEventListener('click', startGame);
-        if (btnRetry) btnRetry.addEventListener('click', startGame);
-        if (btnSubmit) btnSubmit.addEventListener('click', submitWord);
+        if (btnStartMain) onTap(btnStartMain, startGame);
+        if (btnRetry) onTap(btnRetry, startGame);
+        if (btnSubmit) onTap(btnSubmit, submitWord);
         if (btnCopy) btnCopy.addEventListener('click', copyResult);
         if (inputEl) {
             inputEl.addEventListener('keydown', function(e) {

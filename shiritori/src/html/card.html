@@ -573,6 +573,19 @@
         }
         .penalty { color: #d32f2f; }
         .bonus-mult { color: #e65100; font-weight: bold; }
+        /* タッチ遅延対策: ダブルタップズーム待ちを止める */
+        html, body { touch-action: manipulation; }
+        button, .word-card, .chain-chip {
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .word-card, .chain-chip { -webkit-user-select: none; }
+
+        /* スマホでは高コンボ時の背景アニメーションと発光を軽くする */
+        @media (max-width: 600px) {
+            body.combo-lv4, body.combo-lv5 { animation: none; }
+            .container.combo-lv5 { box-shadow: 0 0 24px rgba(255, 215, 0, 0.6); }
+        }
     </style>
 </head>
 <body>
@@ -744,8 +757,12 @@
     var particles = [];
     var animFrameId = null;
 
+    var lastCanvasWidth = 0;
     function resizeCanvas() {
         if (!canvas) return;
+        // 幅が変わったときだけ再設定する（スマホのURLバー開閉やキーボードでの高さ変化では再描画しない）
+        if (window.innerWidth === lastCanvasWidth) return;
+        lastCanvasWidth = window.innerWidth;
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
     }
@@ -1368,7 +1385,7 @@
                 div.innerHTML = '<span class="card-word">' + card.word + '</span><div class="card-meta">' + metaBadges + '</div>';
 
                 if (isCloseTarget || isPlayable) {
-                    div.addEventListener('click', function(e) {
+                    onTap(div, function(e) {
                         selectCard(idx, e);
                     });
                 }
@@ -1538,6 +1555,26 @@
         }
     }
 
+    // タッチ遅延対策: pointerup で反応するタップ判定。
+    // 10px 以上動いたらスクロールとして発火させない。キーボード操作は click 経路で受ける。
+    function onTap(el, fn) {
+        var sx = 0, sy = 0, firedAt = 0;
+        el.addEventListener('pointerdown', function(e) {
+            sx = e.clientX; sy = e.clientY;
+        });
+        el.addEventListener('pointerup', function(e) {
+            var dx = e.clientX - sx, dy = e.clientY - sy;
+            if (dx * dx + dy * dy < 100) {
+                firedAt = Date.now();
+                fn(e);
+            }
+        });
+        el.addEventListener('pointercancel', function() { firedAt = 0; });
+        el.addEventListener('click', function(e) {
+            if (Date.now() - firedAt > 500) fn(e);
+        });
+    }
+
     function init() {
         loadHighScores();
         var btnStartMain = document.getElementById('btn-start-main');
@@ -1547,14 +1584,14 @@
         var btnCopy = document.getElementById('btn-copy');
         var chainBox = document.getElementById('chain-box');
 
-        if (btnStartMain) btnStartMain.addEventListener('click', startGame);
-        if (btnRetry) btnRetry.addEventListener('click', startGame);
-        if (btnUndo) btnUndo.addEventListener('click', undoMove);
-        if (btnGiveup) btnGiveup.addEventListener('click', function() { endGame('giveup'); });
+        if (btnStartMain) onTap(btnStartMain, startGame);
+        if (btnRetry) onTap(btnRetry, startGame);
+        if (btnUndo) onTap(btnUndo, undoMove);
+        if (btnGiveup) onTap(btnGiveup, function() { endGame('giveup'); });
         if (btnCopy) btnCopy.addEventListener('click', copyResult);
 
         if (chainBox) {
-            chainBox.addEventListener('click', function(e) {
+            onTap(chainBox, function(e) {
                 var target = e.target;
                 if (target && target.classList.contains('can-close')) {
                     var idx = Number(target.getAttribute('data-card-idx'));
