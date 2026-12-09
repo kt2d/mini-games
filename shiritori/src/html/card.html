@@ -10,18 +10,28 @@
             --container-glow: 0 8px 24px rgba(0,0,0,0.12);
             --border-glow: transparent;
         }
+        /* TASK-001 D-001: viewport フィットの骨格（dvh フォールバック付き）
+           body の min-height:100vh + padding:1rem 0 は全 viewport で +32px の
+           ドキュメントスクロールを生むため撤去（Lesson-001） */
+        html {
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+        }
         body {
             font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
             background-color: var(--bg-color);
             display: flex;
             justify-content: center;
             align-items: center;
-            min-height: 100vh;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            box-sizing: border-box;
             margin: 0;
-            padding: 1rem 0;
+            padding: 0;
             color: #333;
             transition: background-color 0.4s ease;
-            overflow-x: hidden;
         }
 
         /* コンボレベル別の背景変化 */
@@ -76,7 +86,7 @@
 
         .container {
             background: white;
-            padding: 1.8rem;
+            padding: clamp(0.7rem, 2vh, 1.8rem);
             border-radius: 16px;
             box-shadow: var(--container-glow);
             width: 92%;
@@ -85,6 +95,12 @@
             position: relative;
             border: 3px solid transparent;
             transition: box-shadow 0.3s ease, border-color 0.3s ease, transform 0.15s ease;
+            /* TASK-001 D-001: flex 縦列で残高をゲーム領域へ渡す */
+            box-sizing: border-box;
+            max-height: 100%;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
         }
 
         /* コンボレベル別のコンテナ発光 */
@@ -135,70 +151,77 @@
         .shake-2 { animation: shakeMedium 0.3s ease; }
         .shake-3 { animation: shakeHeavy 0.38s ease; }
 
-        h1 { margin-top: 0; margin-bottom: 0.3rem; color: #5c6bc0; font-size: 1.7rem; }
+        h1 { margin-top: 0; margin-bottom: clamp(2px, 0.8vh, 8px); color: #5c6bc0; font-size: clamp(1.15rem, 4vh, 1.7rem); line-height: 1.2; }
         .badge-mode {
             display: inline-block;
             background: #e8eaf6;
             color: #3f51b5;
-            font-size: 0.75rem;
+            font-size: clamp(0.62rem, 1.8vh, 0.75rem);
             font-weight: bold;
             padding: 2px 10px;
             border-radius: 12px;
-            margin-bottom: 0.5rem;
+            margin-bottom: clamp(2px, 1vh, 8px);
         }
-        .subtitle { font-size: 0.88rem; color: #666; margin-bottom: 1rem; line-height: 1.5; }
+        .subtitle { font-size: clamp(0.72rem, 2.3vh, 0.88rem); color: #666; margin-bottom: clamp(4px, 1.5vh, 16px); line-height: 1.5; }
         
         .highscore-box {
             background: #fff8e1;
             border: 1px solid #ffe082;
             border-radius: 8px;
-            padding: 0.6rem;
-            margin-bottom: 1rem;
-            font-size: 0.88rem;
+            padding: clamp(0.3rem, 1.2vh, 0.6rem);
+            margin-bottom: clamp(4px, 1.5vh, 16px);
+            font-size: clamp(0.62rem, 2.1vh, 0.88rem);
             color: #795548;
             display: flex;
             justify-content: space-around;
         }
-        .highscore-val { font-weight: bold; font-size: 1.05rem; color: #f57c00; }
+        .highscore-val { font-weight: bold; font-size: clamp(0.8rem, 2.6vh, 1.05rem); color: #f57c00; }
 
         .rules-box {
             text-align: left;
             background: #f8f9fa;
-            padding: 1rem;
+            padding: clamp(0.5rem, 2vh, 1rem);
             border-radius: 8px;
-            font-size: 0.85rem;
-            margin-bottom: 1.2rem;
+            font-size: clamp(0.62rem, 2.1vh, 0.85rem);
+            margin-bottom: clamp(8px, 2vh, 19px);
             border-left: 4px solid #5c6bc0;
         }
-        .rules-box ul { margin: 0.5rem 0 0 0; padding-left: 1.2rem; }
-        .rules-box li { margin-bottom: 0.35rem; }
+        .rules-box ul { margin: 0.4rem 0 0 0; padding-left: 1.2rem; }
+        .rules-box li { margin-bottom: clamp(1px, 0.8vh, 6px); }
 
-        #game-area { display: none; }
+        /* TASK-001 D-002: 既定は非表示のまま、表示時に flex 縦列として残高を使う
+           （JS が display:'flex' で表示。flex 属性はここで宣言済みでよい） */
+        #game-area {
+            display: none;
+            flex: 1 1 auto;
+            min-height: 0;
+            flex-direction: column;
+        }
 
         .lucky-banner {
             background: linear-gradient(135deg, #fff3e0, #ffe0b2);
             border: 1px solid #ffb74d;
             border-radius: 8px;
-            padding: 0.55rem 0.9rem;
-            margin-bottom: 0.8rem;
+            padding: clamp(0.3rem, 1.5vh, 0.55rem) clamp(0.5rem, 2vw, 0.9rem);
+            margin-bottom: clamp(4px, 1.5vh, 12px);
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 0.83rem;
+            font-size: clamp(0.7rem, 2.1vh, 0.83rem);
         }
-        .lucky-chars { display: flex; gap: 8px; }
+        .lucky-chars { display: flex; gap: clamp(4px, 1vw, 8px); }
         .lucky-char-badge {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 28px;
-            height: 28px;
+            width: clamp(20px, 5vh, 28px);
+            height: clamp(20px, 5vh, 28px);
             border-radius: 50%;
             background: white;
             border: 2px solid #ff9800;
             color: #e65100;
             font-weight: bold;
-            font-size: 1rem;
+            font-size: clamp(0.75rem, 2.4vh, 1rem);
             transition: all 0.3s;
         }
         .lucky-char-badge.active {
@@ -211,9 +234,9 @@
         /* ステータスバー＋コンボメーター */
         .status-bar {
             background: #eef4ff;
-            padding: 0.7rem 0.5rem;
+            padding: clamp(0.3rem, 1.8vh, 0.7rem) 0.5rem;
             border-radius: 10px;
-            margin-bottom: 0.8rem;
+            margin-bottom: clamp(4px, 1.5vh, 12px);
             border: 1px solid #d0e1ff;
             display: flex;
             justify-content: space-between;
@@ -221,15 +244,15 @@
             transition: all 0.3s ease;
         }
         .status-item { flex: 1; }
-        .status-label { font-size: 0.72rem; color: #666; }
+        .status-label { font-size: clamp(0.58rem, 1.8vh, 0.72rem); color: #666; }
         .next-char {
-            font-size: 1.85rem;
+            font-size: clamp(1.15rem, 6vh, 1.85rem);
             font-weight: bold;
             color: #d32f2f;
             display: block;
             line-height: 1.1;
         }
-        .turn-count { font-size: 1.35rem; font-weight: bold; color: #5c6bc0; }
+        .turn-count { font-size: clamp(0.95rem, 4.5vh, 1.35rem); font-weight: bold; color: #5c6bc0; }
 
         /* コンボ表示エリア */
         .combo-display-box {
@@ -239,7 +262,7 @@
             padding: 0 4px;
         }
         .combo-num {
-            font-size: 1.55rem;
+            font-size: clamp(1.05rem, 5vh, 1.55rem);
             font-weight: 900;
             color: #9e9e9e;
             display: inline-block;
@@ -276,7 +299,7 @@
         }
 
         .combo-sub {
-            font-size: 0.68rem;
+            font-size: clamp(0.55rem, 1.7vh, 0.68rem);
             font-weight: bold;
             color: #777;
             display: block;
@@ -288,12 +311,13 @@
             background: #fafafa;
             border: 1px solid #e0e0e0;
             border-radius: 8px;
-            padding: 8px 10px;
-            min-height: 54px;
-            max-height: 110px;
+            padding: clamp(4px, 1.2vh, 8px) 10px;
+            /* TASK-001 D-005: 要素内スクロールは維持しつつ、clamp で縮小 */
+            min-height: clamp(36px, 6vh, 54px);
+            max-height: clamp(56px, 9vh, 110px);
             overflow-y: auto;
-            margin-bottom: 0.8rem;
-            font-size: 0.88rem;
+            margin-bottom: clamp(4px, 1.5vh, 12px);
+            font-size: clamp(0.7rem, 2.2vh, 0.88rem);
             line-height: 1.8;
         }
         .chain-chip {
@@ -322,28 +346,37 @@
 
         .deck-label {
             text-align: left;
-            font-size: 0.8rem;
+            font-size: clamp(0.66rem, 1.9vh, 0.8rem);
             font-weight: bold;
             color: #555;
-            margin-bottom: 6px;
+            margin-bottom: clamp(2px, 1vh, 6px);
             display: flex;
             justify-content: space-between;
         }
         .card-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: 8px;
-            margin-bottom: 1rem;
+            gap: clamp(4px, 0.8vh, 8px);
+            margin-bottom: clamp(6px, 1.5vh, 16px);
+            /* TASK-001 D-002: 手札グリッドが残高を使い 15 枚へ等配分する */
+            flex: 1 1 auto;
+            min-height: 0;
+            grid-auto-rows: minmax(0, 1fr);
         }
         .word-card {
             background: white;
             border: 2px solid #e0e0e0;
             border-radius: 10px;
-            padding: 10px 6px;
+            padding: clamp(2px, 0.9vh, 10px) 4px;
             cursor: pointer;
             transition: all 0.15s;
             position: relative;
             user-select: none;
+            box-sizing: border-box;
+            /* 長語（最長 9 文字）の折り返しで行高が破張しないよう内部クリップ */
+            min-height: 0;
+            min-width: 0;
+            overflow: hidden;
         }
         .word-card:hover:not(.disabled):not(.used) {
             border-color: #5c6bc0;
@@ -389,30 +422,31 @@
             cursor: not-allowed;
         }
         .card-word {
-            font-size: 0.98rem;
+            font-size: clamp(0.72rem, 2.4vh, 0.98rem);
             font-weight: bold;
             display: block;
-            margin-bottom: 3px;
+            margin-bottom: clamp(1px, 0.5vh, 3px);
+            overflow-wrap: break-word;
         }
         .card-meta {
-            font-size: 0.7rem;
+            font-size: clamp(0.58rem, 1.7vh, 0.7rem);
             color: #777;
             display: flex;
             justify-content: center;
-            gap: 4px;
+            gap: clamp(2px, 0.6vw, 4px);
             align-items: center;
         }
         .tag-lucky {
             background: #ff9800;
             color: white;
-            padding: 1px 5px;
+            padding: clamp(0px, 0.4vh, 1px) 5px;
             border-radius: 6px;
             font-weight: bold;
         }
         .tag-close {
             background: #4caf50;
             color: white;
-            padding: 1px 5px;
+            padding: clamp(0px, 0.4vh, 1px) 5px;
             border-radius: 6px;
             font-weight: bold;
         }
@@ -428,8 +462,8 @@
             gap: 8px;
         }
         button {
-            padding: 11px 14px;
-            font-size: 0.9rem;
+            padding: clamp(7px, 2vh, 11px) clamp(8px, 2.5vw, 14px);
+            font-size: clamp(0.75rem, 2.2vh, 0.9rem);
             font-weight: bold;
             cursor: pointer;
             border: none;
@@ -455,16 +489,16 @@
             flex: 1;
         }
         .btn-giveup:hover { background: #ffcdd2; }
-        .btn-start { background-color: #5c6bc0; color: white; font-size: 1.1rem; padding: 14px 28px; width: 100%; }
+        .btn-start { background-color: #5c6bc0; color: white; font-size: clamp(0.9rem, 3vh, 1.1rem); padding: clamp(8px, 2.4vh, 14px) clamp(16px, 4vw, 28px); width: 100%; }
         .btn-start:hover { background-color: #3f51b5; }
         .btn-copy {
             background-color: #f0f4f8;
             color: #5c6bc0;
             border: 1px solid #c5cae9;
-            font-size: 0.9rem;
-            padding: 10px 16px;
+            font-size: clamp(0.75rem, 2.2vh, 0.9rem);
+            padding: clamp(6px, 1.8vh, 10px) clamp(10px, 3vw, 16px);
             width: 100%;
-            margin-bottom: 10px;
+            margin-bottom: clamp(6px, 1.5vh, 10px);
         }
         .btn-copy:hover { background-color: #e8eaf6; }
 
@@ -481,13 +515,17 @@
         }
         .modal-content {
             background: white;
-            padding: 1.6rem;
+            padding: clamp(0.9rem, 3.5vh, 1.6rem);
             border-radius: 16px;
             text-align: center;
             width: 100%;
             max-width: 430px;
+            /* TASK-001 D-006: viewport 内フィット（宣言順フォールバック）。
+               内部スクロールは低画面での最終安全弁 */
             max-height: 90vh;
+            max-height: min(90vh, 90dvh);
             overflow-y: auto;
+            box-sizing: border-box;
             box-shadow: 0 10px 30px rgba(0,0,0,0.3);
             animation: modalPop 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275);
         }
@@ -497,11 +535,11 @@
         }
         .rank-badge {
             display: inline-block;
-            padding: 5px 14px;
+            padding: clamp(3px, 1vh, 5px) 14px;
             border-radius: 20px;
             font-weight: bold;
-            font-size: 1rem;
-            margin-bottom: 0.4rem;
+            font-size: clamp(0.8rem, 2.6vh, 1rem);
+            margin-bottom: clamp(2px, 1vh, 6px);
         }
         .rank-S { background: linear-gradient(45deg, #ffd700, #ff9800); color: white; box-shadow: 0 4px 12px rgba(255, 152, 0, 0.4); }
         .rank-A { background: #e53935; color: white; }
@@ -509,17 +547,17 @@
         .rank-C { background: #43a047; color: white; }
         .rank-D { background: #757575; color: white; }
 
-        .score-big { font-size: 3rem; color: #ff9800; font-weight: bold; margin: 4px 0; line-height: 1; }
-        .new-record { color: #e53935; font-weight: bold; font-size: 0.85rem; margin-bottom: 8px; display: none; }
+        .score-big { font-size: clamp(1.8rem, 8vh, 3rem); color: #ff9800; font-weight: bold; margin: 4px 0; line-height: 1; }
+        .new-record { color: #e53935; font-weight: bold; font-size: clamp(0.7rem, 2.1vh, 0.85rem); margin-bottom: clamp(4px, 1.2vh, 8px); display: none; }
         
         .loop-diagram {
             background: #f4f8ff;
             border: 1px solid #d0e2ff;
             border-radius: 10px;
-            padding: 10px;
-            margin: 10px 0;
+            padding: clamp(6px, 1.5vh, 10px);
+            margin: clamp(4px, 1.2vh, 10px) 0;
             text-align: left;
-            font-size: 0.85rem;
+            font-size: clamp(0.72rem, 2.1vh, 0.85rem);
             line-height: 1.7;
         }
         .diagram-label {
@@ -564,11 +602,11 @@
 
         .score-breakdown {
             text-align: left;
-            font-size: 0.83rem;
+            font-size: clamp(0.7rem, 2.1vh, 0.83rem);
             background: #f8f9fa;
-            padding: 10px 12px;
+            padding: clamp(6px, 1.5vh, 10px) 12px;
             border-radius: 8px;
-            margin: 0.8rem 0;
+            margin: clamp(6px, 2vh, 12px) 0;
             line-height: 1.6;
         }
         .penalty { color: #d32f2f; }
@@ -585,6 +623,36 @@
         @media (max-width: 600px) {
             body.combo-lv4, body.combo-lv5 { animation: none; }
             .container.combo-lv5 { box-shadow: 0 0 24px rgba(255, 215, 0, 0.6); }
+        }
+
+        /* TASK-001 D-003: ゲーム中はヘッダを圧縮（startGame() が body.game-active を付与） */
+        body.game-active .subtitle { display: none; }
+        body.game-active h1 {
+            font-size: clamp(1rem, 3.4vh, 1.4rem);
+            margin-bottom: clamp(2px, 0.5vh, 6px);
+        }
+        body.game-active .badge-mode {
+            font-size: clamp(0.58rem, 1.7vh, 0.72rem);
+            padding: 1px clamp(4px, 1.5vw, 10px);
+            margin-bottom: clamp(1px, 0.6vh, 6px);
+        }
+        body.game-active .highscore-box {
+            padding: clamp(0.15rem, 0.9vh, 0.5rem);
+            margin-bottom: clamp(3px, 1vh, 10px);
+            font-size: clamp(0.6rem, 1.9vh, 0.8rem);
+        }
+
+        /* TASK-001 D-004: 低画面は header 非表示・モーダル余白縮小 */
+        @media (max-height: 560px) {
+            .badge-mode, .subtitle { display: none; }
+            .modal-content { padding: clamp(0.6rem, 2.6vh, 1rem); }
+            .loop-diagram, .score-breakdown { line-height: 1.45; }
+        }
+        /* 低画面かつ 5 列幅を確保できる画面のみ 5 列×3 行へ組み替える。
+           狭幅（例 320px）で 5 列にするとカード幅がタップサイズ下限
+           （AC-4: 56px）を割るため、幅条件を課す（Task Packet D-004 の実装上の絞り込み） */
+        @media (max-height: 560px) and (min-width: 600px) {
+            .card-grid { grid-template-columns: repeat(5, 1fr); }
         }
     </style>
 </head>
@@ -1193,7 +1261,8 @@
 
         if (resultModal) resultModal.style.display = 'none';
         if (startScreen) startScreen.style.display = 'none';
-        if (gameArea) gameArea.style.display = 'block';
+        if (gameArea) gameArea.style.display = 'flex';
+        document.body.classList.add('game-active');
         if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
 
         renderGame();
