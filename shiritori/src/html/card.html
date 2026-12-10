@@ -1121,6 +1121,26 @@
         return last;
     }
 
+    // 濁音・半濁音の緩和ルール（TASK-002 Bug-2、オーナー指定）:
+    // 前の言葉が濁音・半濁音で終わる場合、次の開始文字は
+    // 「その濁音・半濁音」または「対応する清音」のいずれでも接続 OK。
+    var DAKUTEN_TO_CLEAR = {
+        'が': 'か', 'ぎ': 'き', 'ぐ': 'く', 'げ': 'け', 'ご': 'こ',
+        'ざ': 'さ', 'じ': 'し', 'ず': 'す', 'ぜ': 'せ', 'ぞ': 'そ',
+        'だ': 'た', 'ぢ': 'ち', 'づ': 'つ', 'で': 'て', 'ど': 'と',
+        'ば': 'は', 'び': 'ひ', 'ぶ': 'ふ', 'べ': 'へ', 'ぼ': 'ほ',
+        'ぱ': 'は', 'ぴ': 'ひ', 'ぷ': 'ふ', 'ぺ': 'へ', 'ぽ': 'ほ'
+    };
+
+    // expectedChar から繋がれる開始文字の集合を返す
+    function getAcceptableStarts(expectedChar) {
+        var clear = DAKUTEN_TO_CLEAR[expectedChar];
+        if (clear) {
+            return [expectedChar, clear];
+        }
+        return [expectedChar];
+    }
+
     function generateSolvableDeck() {
         var wordsByFirst = {};
         CLEAN_WORDS.forEach(function(w) {
@@ -1138,8 +1158,13 @@
 
             for (var step = 1; step < targetLen; step++) {
                 var prevLast = getEffectiveLastChar(path[path.length - 1]);
-                var candidates = (wordsByFirst[prevLast] || []).filter(function(w) {
-                    return path.indexOf(w) === -1;
+                // 濁音・半濁音は清音も受理（プレイヤー側の緩和判定と同一、TASK-002 Bug-2）
+                var acceptableStarts = getAcceptableStarts(prevLast);
+                var candidates = [];
+                acceptableStarts.forEach(function(ch) {
+                    (wordsByFirst[ch] || []).forEach(function(w) {
+                        if (path.indexOf(w) === -1 && candidates.indexOf(w) === -1) candidates.push(w);
+                    });
                 });
                 if (candidates.length === 0) {
                     ok = false;
@@ -1148,7 +1173,7 @@
                 if (step === targetLen - 1) {
                     var startFirst = startWord.charAt(0);
                     var closers = candidates.filter(function(w) {
-                        return getEffectiveLastChar(w) === startFirst;
+                        return getAcceptableStarts(getEffectiveLastChar(w)).indexOf(startFirst) !== -1;
                     });
                     if (closers.length > 0) {
                         path.push(closers[Math.floor(Math.random() * closers.length)]);
@@ -1177,7 +1202,10 @@
         while (selected.length < DECK_SIZE && pool.length > 0) {
             var activeLastChars = selected.map(function(w) { return getEffectiveLastChar(w); });
             var connectedPool = pool.filter(function(w) {
-                return activeLastChars.indexOf(w.charAt(0)) !== -1;
+                for (var a = 0; a < activeLastChars.length; a++) {
+                    if (getAcceptableStarts(activeLastChars[a]).indexOf(w.charAt(0)) !== -1) return true;
+                }
+                return false;
             });
 
             var pickFrom = (connectedPool.length > 0 && Math.random() < 0.75) ? connectedPool : pool;
@@ -1296,7 +1324,7 @@
         var lastCard = deck[chain[chain.length - 1]];
         var expectedChar = lastCard.last;
 
-        if (card.first !== expectedChar) return;
+        if (getAcceptableStarts(expectedChar).indexOf(card.first) === -1) return;
 
         var loopPos = chain.indexOf(cardIndex);
         if (loopPos !== -1) {
@@ -1354,6 +1382,8 @@
         if (chain.length > 0) {
             expectedChar = deck[chain[chain.length - 1]].last;
         }
+        // 濁音・半濁音の緩和受理集合（TASK-002 Bug-2）。expectedChar が未確定なら全カード選択可能
+        var acceptableStarts = (expectedChar === null) ? null : getAcceptableStarts(expectedChar);
 
         if (nextCharDisplay) {
             nextCharDisplay.textContent = expectedChar ? expectedChar : '自由';
@@ -1402,7 +1432,7 @@
                 var chipsHtml = chain.map(function(cardIdx, pos) {
                     var item = deck[cardIdx];
                     var loopLen = chain.length - pos;
-                    var canClose = (loopLen >= MIN_LOOP_TURNS) && (item.first === expectedChar);
+                    var canClose = (loopLen >= MIN_LOOP_TURNS) && (acceptableStarts.indexOf(item.first) !== -1);
                     var cls = canClose ? 'chain-chip can-close' : 'chain-chip';
                     var titleAttr = canClose ? ' title="クリックで' + loopLen + '枚ループ完成！"' : '';
                     return '<span class="' + cls + '" data-card-idx="' + cardIdx + '"' + titleAttr + '>' + item.word + '</span>';
@@ -1421,8 +1451,8 @@
                 var posInChain = chain.indexOf(idx);
                 var isUsed = (posInChain !== -1);
                 var loopLen = isUsed ? (chain.length - posInChain) : 0;
-                var isCloseTarget = isUsed && (loopLen >= MIN_LOOP_TURNS) && (card.first === expectedChar);
-                var isPlayable = (!isUsed) && (expectedChar === null || card.first === expectedChar);
+                var isCloseTarget = isUsed && (loopLen >= MIN_LOOP_TURNS) && (acceptableStarts.indexOf(card.first) !== -1);
+                var isPlayable = (!isUsed) && (acceptableStarts === null || acceptableStarts.indexOf(card.first) !== -1);
 
                 if (isCloseTarget || isPlayable) playableCount++;
 
@@ -1627,7 +1657,15 @@
     // タッチ遅延対策: pointerup で反応するタップ判定。
     // 10px 以上動いたらスクロールとして発火させない。キーボード操作は click 経路で受ける。
     function onTap(el, fn) {
-        var sx = 0, sy = 0, firedAt = 0;
+        // firedAt の初期値は「要素作成時刻」(TASK-002 Bug-1 / Debt-003 対策)。
+        // pointerup の処理中に DOM が再構築されると（例: 「新しい手札で遊ぶ」→
+        // startGame → card-grid 再作成）、後続の click がその座標の新要素へ
+        // 転送されて意図しない操作（再開直後の初手自動選択）が発火した。
+        // 初期値を 0 のままにすると作成直後の転送 click も通ってしまうため、
+        // 作成から 500ms は click 経路を抑止する。通常のタップは pointerup で
+        // 即発火するため遅延なし。キーボード/支援技術の click は通常この窓
+        // より後に発生するため実運用上影響なし。
+        var sx = 0, sy = 0, firedAt = Date.now();
         el.addEventListener('pointerdown', function(e) {
             sx = e.clientX; sy = e.clientY;
         });
