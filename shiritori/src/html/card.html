@@ -4,6 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ループしりとり【パズル編】</title>
+    <!-- TASK-003 Item-3: OGP（静的メタのみ・外部読み込みなし。og:image は GitHub Pages
+         ルート配信の自己ホストアセット。file:// ではメタは無視され動作不変 = Constraint-001 整合） -->
+    <meta property="og:title" content="ループしりとり【パズル編】">
+    <meta property="og:type" content="website">
+    <meta property="og:description" content="配られた15枚の単語カードで巨大な「輪」を作るパズル。インストール不要、ブラウザで即プレイ。">
+    <meta property="og:url" content="https://kt2d.github.io/mini-games/shiritori/src/html/card.html">
+    <meta property="og:image" content="https://kt2d.github.io/mini-games/shiritori/src/html/og-card.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
     <style>
         :root {
             --bg-color: #f0f2f5;
@@ -244,7 +254,8 @@
             transition: all 0.3s ease;
         }
         .status-item { flex: 1; }
-        .status-label { font-size: clamp(0.58rem, 1.8vh, 0.72rem); color: #666; }
+        /* TASK-003 Item-2 (CR-002): 下限 0.58→0.63rem（低画面で 10px 未満に座屈し判読困難だった） */
+        .status-label { font-size: clamp(0.63rem, 1.8vh, 0.72rem); color: #666; }
         .next-char {
             font-size: clamp(1.15rem, 6vh, 1.85rem);
             font-weight: bold;
@@ -299,7 +310,8 @@
         }
 
         .combo-sub {
-            font-size: clamp(0.55rem, 1.7vh, 0.68rem);
+            /* TASK-003 Item-2 (CR-002): 下限 0.55→0.63rem（低画面 8.8px 座屈の是正） */
+            font-size: clamp(0.63rem, 1.7vh, 0.68rem);
             font-weight: bold;
             color: #777;
             display: block;
@@ -429,7 +441,8 @@
             overflow-wrap: break-word;
         }
         .card-meta {
-            font-size: clamp(0.58rem, 1.7vh, 0.7rem);
+            /* TASK-003 Item-2 (CR-002): 下限 0.58→0.63rem。低画面では下の MQ で行送り 1.05 に圧縮 */
+            font-size: clamp(0.63rem, 1.7vh, 0.7rem);
             color: #777;
             display: flex;
             justify-content: center;
@@ -632,7 +645,8 @@
             margin-bottom: clamp(2px, 0.5vh, 6px);
         }
         body.game-active .badge-mode {
-            font-size: clamp(0.58rem, 1.7vh, 0.72rem);
+            /* TASK-003 Item-2 (CR-002): 下限 0.58→0.63rem */
+            font-size: clamp(0.63rem, 1.7vh, 0.72rem);
             padding: 1px clamp(4px, 1.5vw, 10px);
             margin-bottom: clamp(1px, 0.6vh, 6px);
         }
@@ -653,6 +667,32 @@
            （AC-4: 56px）を割るため、幅条件を課す（Task Packet D-004 の実装上の絞り込み） */
         @media (max-height: 560px) and (min-width: 600px) {
             .card-grid { grid-template-columns: repeat(5, 1fr); }
+        }
+
+        /* TASK-003 Item-2: 低画面・狭幅画面でカード内ラベル（.card-meta とタグ）の
+           下端が .word-card の overflow:hidden でクリップされる問題（オーナー報告）。
+           grid の行高＝カード箱そのものは変更できない（TASK-001 のタップサイズ/一画面化
+           実績に直結するため）ので、カード内コンテンツ側の縦の縮小優先順位を再設計して
+           箱に収める: カード padding → 語の行送りと下マージン → meta の行送り → タグ padding。
+           カード箱の下限（tap サイズ・一画面化ゲート）は維持したまま、中身が収まって
+           クリップが 0 になる（ボックス高さ自体は flex 残高と内容の実効値で 1〜9px
+           縮む viewport があるが、AC-4 下限 26px は全 viewport で維持。詳細は実装レポート）。 */
+        @media (max-height: 600px), (max-width: 339px) {
+            .word-card { padding: 2px 3px; }
+            .card-word { line-height: 1.05; margin-bottom: 0; }
+            .card-meta { line-height: 1.05; }
+            .tag-lucky, .tag-close, .tag-used { padding: 0 4px; }
+        }
+        /* 極低画面（実測 box ≲24px）: 行送りと padding をさらに詰め、それでも 2 行
+           （語 + meta）を収められない狭幅×極低の組合せでは meta 行を非表示にして
+           語の完全表示を優先する（幅条件で 844x390 のような横幅のある landscape は
+           meta 表示を維持: 実測で 2 行収まるため）。 */
+        @media (max-height: 440px) {
+            .word-card { padding: 1px 3px; }
+            .card-word, .card-meta { line-height: 1; }
+        }
+        @media (max-height: 440px) and (max-width: 480px) {
+            .card-meta { display: none; }
         }
     </style>
 </head>
@@ -745,6 +785,9 @@
     var MIN_LOOP_TURNS = 4;
     var DECK_SIZE = 15;
     var UNDO_PENALTY_PER_USE = 50;
+    // TASK-003 Item-1: 共有テキスト末尾に載せるゲーム URL（GitHub Pages ルート配信）。
+    // 文字列定数のみで共有テキストに連結する（読み込み動作なし = Constraint-001 整合）。
+    var GAME_URL = 'https://kt2d.github.io/mini-games/shiritori/src/html/card.html';
 
     var WORD_DICTIONARY = [
         // あ行
@@ -1601,12 +1644,12 @@
                 var chainText = loopIndices.map(function(i) { return deck[i].word; }).concat([closingWord]).join(' → ');
                 var luckyText = achievedLuckyChars.length > 0 ? '✨ラッキー文字(' + achievedLuckyChars.join('・') + ')達成！' : '';
                 var undoText = undoCount === 0 ? '👑ノーミス達成！' : '↩戻し' + undoCount + '回';
-                lastShareText = '【🧩ループしりとり パズル編】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n' + loopTurns + '/15枚のループ完成！（最大' + maxCombo + 'コンボ） ' + undoText + ' ' + luckyText + '\n' + chainText;
+                lastShareText = '【🧩ループしりとり パズル編】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n' + loopTurns + '/15枚のループ完成！（最大' + maxCombo + 'コンボ） ' + undoText + ' ' + luckyText + '\n' + chainText + '\n' + GAME_URL;
             } else {
                 var words = chain.map(function(i) { return deck[i].word; });
                 diagramEl.innerHTML = '<span class="diagram-label">📝 選択した履歴（' + chain.length + '枚）</span>' +
                     (words.length > 0 ? words.join(' → ') : '選択なし');
-                lastShareText = '【🧩ループしりとり パズル編】\nギブアップ（' + chain.length + '枚まで接続）';
+                lastShareText = '【🧩ループしりとり パズル編】\nギブアップ（' + chain.length + '枚まで接続）\n' + GAME_URL;
             }
         }
 
