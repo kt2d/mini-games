@@ -11,57 +11,80 @@
             display: flex;
             justify-content: center;
             align-items: center;
-            min-height: 100vh;
+            /* 一画面化骨格: min-height+padding は常時スクロール要因のため height 固定+内箱パディングに置換 (Lesson-001) */
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            box-sizing: border-box;
             margin: 0;
-            padding: 1rem 0;
+            padding: clamp(0px, 1.5vh, 12px) clamp(0px, 1vw, 12px);
             color: #333;
         }
         .container {
             background: white;
-            padding: 2rem;
+            padding: clamp(0.9rem, 3.2vh, 2rem);
             border-radius: 16px;
             box-shadow: 0 8px 24px rgba(0,0,0,0.12);
             width: 90%;
             max-width: 520px;
             text-align: center;
+            box-sizing: border-box;
+            max-height: 100%;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
         }
-        h1 { margin-top: 0; margin-bottom: 0.5rem; color: #4a90e2; font-size: 1.8rem; }
-        .subtitle { font-size: 0.9rem; color: #666; margin-bottom: 1.2rem; line-height: 1.5; }
+        h1 { margin: 0 0 clamp(2px, 0.9vh, 8px); color: #4a90e2; font-size: clamp(1.15rem, 4.4vh, 1.8rem); line-height: 1.2; }
+        .subtitle { font-size: clamp(0.7rem, 2vh, 0.9rem); color: #666; margin: 0 0 clamp(5px, 2vh, 1.2rem); line-height: 1.4; }
         
         .highscore-box {
             background: #fff8e1;
             border: 1px solid #ffe082;
             border-radius: 8px;
-            padding: 0.7rem;
-            margin-bottom: 1.2rem;
-            font-size: 0.9rem;
+            padding: clamp(3px, 1.1vh, 0.7rem);
+            margin-bottom: clamp(5px, 2vh, 1.2rem);
+            font-size: clamp(0.7rem, 2vh, 0.9rem);
             color: #795548;
             display: flex;
             justify-content: space-around;
+            flex-wrap: wrap;
         }
-        .highscore-val { font-weight: bold; font-size: 1.1rem; color: #f57c00; }
+        .highscore-val { font-weight: bold; font-size: clamp(0.8rem, 2.4vh, 1.1rem); color: #f57c00; }
 
         .rules-box {
             text-align: left;
             background: #f8f9fa;
-            padding: 1rem;
+            padding: clamp(6px, 1.8vh, 1rem);
             border-radius: 8px;
-            font-size: 0.85rem;
-            margin-bottom: 1.5rem;
+            font-size: clamp(0.7rem, 1.9vh, 0.85rem);
+            margin-bottom: clamp(8px, 2.4vh, 1.5rem);
             border-left: 4px solid #4a90e2;
+            overflow: hidden;
         }
-        .rules-box ul { margin: 0.5rem 0 0 0; padding-left: 1.2rem; }
-        .rules-box li { margin-bottom: 0.35rem; }
+        .rules-box ul { margin: 0.4rem 0 0 0; padding-left: 1.2rem; }
+        .rules-box li { margin-bottom: clamp(2px, 0.8vh, 0.35rem); }
 
-        #game-area { display: none; }
+        /* ゲーム領域: ここに残高を受け取る (flex 列伝播)。既定非表示・JS が display:flex で表示 */
+        #game-area { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; }
+
+        /* ゲーム中はヘッダを圧縮してゲーム領域の残高を確保 (TASK-001 D-003 相当) */
+        body.game-active .subtitle { display: none; }
+        body.game-active h1 { font-size: clamp(1rem, 3vh, 1.4rem); margin-bottom: clamp(2px, 0.6vh, 6px); }
+        body.game-active .highscore-box {
+            padding: clamp(2px, 0.8vh, 0.45rem);
+            margin-bottom: clamp(4px, 1.2vh, 0.7rem);
+            font-size: clamp(0.66rem, 1.7vh, 0.8rem);
+        }
+        body.game-active .highscore-val { font-size: clamp(0.75rem, 1.9vh, 0.9rem); }
         
         .timer-bar-container {
             width: 100%;
-            height: 8px;
+            height: clamp(5px, 1vh, 8px);
             background-color: #e0e0e0;
             border-radius: 4px;
             overflow: hidden;
-            margin-bottom: 0.8rem;
+            margin-bottom: clamp(4px, 1.2vh, 0.8rem);
+            flex: none;
         }
         #timer-bar {
             width: 100%;
@@ -74,29 +97,32 @@
             background: linear-gradient(135deg, #fff3e0, #ffe0b2);
             border: 1px solid #ffb74d;
             border-radius: 8px;
-            padding: 0.6rem 1rem;
-            margin-bottom: 0.8rem;
+            padding: clamp(4px, 1.3vh, 0.6rem) clamp(8px, 2.2vh, 1rem);
+            margin-bottom: clamp(4px, 1.6vh, 0.8rem);
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 0.85rem;
+            gap: 6px;
+            font-size: clamp(0.7rem, 1.9vh, 0.85rem);
+            flex: none;
         }
         .lucky-chars {
             display: flex;
-            gap: 8px;
+            gap: clamp(4px, 1vh, 8px);
+            flex: none;
         }
         .lucky-char-badge {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 30px;
-            height: 30px;
+            width: clamp(22px, 4.2vh, 30px);
+            height: clamp(22px, 4.2vh, 30px);
             border-radius: 50%;
             background: white;
             border: 2px solid #ff9800;
             color: #e65100;
             font-weight: bold;
-            font-size: 1.05rem;
+            font-size: clamp(0.75rem, 2.4vh, 1.05rem);
             transition: all 0.3s;
         }
         .lucky-char-badge.active {
@@ -108,63 +134,69 @@
 
         .status-bar {
             background: #eef4ff;
-            padding: 0.9rem;
+            padding: clamp(4px, 1.5vh, 0.9rem);
             border-radius: 10px;
-            margin-bottom: 0.9rem;
+            margin-bottom: clamp(4px, 1.8vh, 0.9rem);
             border: 1px solid #d0e1ff;
             display: flex;
             justify-content: space-between;
             align-items: center;
+            flex: none;
         }
-        .status-item { flex: 1; }
-        .status-label { font-size: 0.8rem; color: #666; }
+        .status-item { flex: 1; min-width: 0; }
+        .status-label { font-size: clamp(0.66rem, 1.7vh, 0.8rem); color: #666; }
         .next-char {
-            font-size: 2.1rem;
+            font-size: clamp(1.25rem, 4.4vh, 2.1rem);
             font-weight: bold;
             color: #d32f2f;
             display: block;
-            line-height: 1.2;
+            line-height: 1.15;
         }
         .turn-count {
-            font-size: 1.5rem;
+            font-size: clamp(1rem, 3vh, 1.5rem);
             font-weight: bold;
             color: #4a90e2;
         }
         
+        /* 連鎖履歴: 固定 175px をやめ残高配分へ。内部スクロールは Decision-002 で許容 */
         .word-chain {
             text-align: left;
             background: #fafafa;
             border: 1px solid #eee;
             border-radius: 8px;
-            padding: 10px;
-            height: 175px;
+            padding: clamp(4px, 1vh, 10px);
+            flex: 1 1 auto;
+            min-height: clamp(36px, 8vh, 90px);
             overflow-y: auto;
-            margin-bottom: 1rem;
-            font-size: 0.95rem;
+            overflow-x: hidden;
+            margin-bottom: clamp(6px, 1.8vh, 1rem);
+            font-size: clamp(0.72rem, 1.9vh, 0.95rem);
         }
         .word-item { 
             border-bottom: 1px solid #eee; 
-            padding: 6px 8px; 
+            padding: clamp(3px, 0.9vh, 6px) 8px; 
             display: flex;
             justify-content: space-between;
             align-items: center;
+            flex-wrap: wrap;
             gap: 8px;
         }
+        .word-item small { font-size: 0.9em; }
         .word-item.loop-candidate {
             background-color: #e8f5e9;
             border-left: 3px solid #4caf50;
             font-weight: bold;
         }
         .badge-loop-ok {
-            font-size: 0.72rem;
+            font-size: clamp(0.66rem, 1.6vh, 0.72rem);
             background: #4caf50;
             color: white;
-            padding: 3px 8px;
+            padding: 2px 8px;
             border-radius: 10px;
-            white-space: nowrap;
+            max-width: 100%;
         }
         .badge-lucky-hit {
-            font-size: 0.7rem;
+            font-size: clamp(0.66rem, 1.5vh, 0.7rem);
             background: #ff9800;
             color: white;
             padding: 2px 6px;
@@ -172,16 +204,27 @@
             margin-left: 4px;
         }
         .word-item:last-child { border-bottom: none; font-weight: bold; color: #4a90e2; }
+        /* 空チェーンの案内（class 無しのプレースホルダ div）: インラインの padding-top:65px 固定を
+           可変高さボックス用の中央寄せへ上書き（JS 変更を増やさない CSS-only 対策） */
+        #word-list > div:not([class]) {
+            padding-top: 0 !important;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
 
         .input-group {
             display: flex;
             gap: 8px;
             justify-content: center;
+            flex: none;
         }
         input[type="text"] {
             flex: 1;
-            padding: 12px;
-            font-size: 1.1rem;
+            min-width: 0;
+            padding: clamp(6px, 1.6vh, 12px);
+            font-size: clamp(0.95rem, 2.4vh, 1.1rem);
             border: 2px solid #ddd;
             border-radius: 8px;
             outline: none;
@@ -200,8 +243,12 @@
         }
 
         button {
-            padding: 12px 24px;
-            font-size: 1rem;
+            box-sizing: border-box;
+            /* タップ下限 (TASK-001 AC-4 と同水準 56x26): clamp 縮小で行き過ぎないための床 */
+            min-width: 56px;
+            min-height: 28px;
+            padding: clamp(6px, 1.6vh, 12px) clamp(14px, 3.4vh, 24px);
+            font-size: clamp(0.85rem, 2.3vh, 1rem);
             font-weight: bold;
             cursor: pointer;
             border: none;
@@ -209,27 +256,28 @@
             transition: transform 0.1s, background 0.2s;
         }
         button:active { transform: scale(0.98); }
-        .btn-submit { background-color: #4a90e2; color: white; }
+        .btn-submit { background-color: #4a90e2; color: white; flex: none; }
         .btn-submit:hover { background-color: #357abd; }
-        .btn-start { background-color: #66bb6a; color: white; font-size: 1.15rem; padding: 14px 32px; width: 100%; }
+        .btn-start { background-color: #66bb6a; color: white; font-size: clamp(0.95rem, 2.7vh, 1.15rem); padding: clamp(8px, 2vh, 14px) clamp(16px, 4vh, 32px); width: 100%; }
         .btn-start:hover { background-color: #4caf50; }
         .btn-copy {
             background-color: #f0f4f8;
             color: #4a90e2;
             border: 1px solid #bcd4f0;
-            font-size: 0.9rem;
-            padding: 10px 16px;
+            font-size: clamp(0.75rem, 2vh, 0.9rem);
+            padding: clamp(6px, 1.4vh, 10px) clamp(10px, 2.4vh, 16px);
             width: 100%;
             margin-bottom: 10px;
         }
         .btn-copy:hover { background-color: #e1ecf8; }
 
         #message {
-            min-height: 24px;
+            min-height: clamp(16px, 3vh, 24px);
             color: #d32f2f;
-            font-size: 0.9rem;
+            font-size: clamp(0.72rem, 1.9vh, 0.9rem);
             font-weight: bold;
-            margin-top: 8px;
+            margin-top: clamp(4px, 1vh, 8px);
+            flex: none;
         }
 
         #result-modal {
@@ -245,21 +293,23 @@
         }
         .modal-content {
             background: white;
-            padding: 1.6rem;
+            padding: clamp(10px, 2.8vh, 1.6rem);
             border-radius: 16px;
             text-align: center;
             width: 100%;
             max-width: 420px;
             max-height: 90vh;
+            max-height: min(90vh, 90dvh);
+            box-sizing: border-box;
             overflow-y: auto;
             box-shadow: 0 10px 30px rgba(0,0,0,0.3);
         }
         .rank-badge {
             display: inline-block;
-            padding: 5px 14px;
+            padding: clamp(2px, 0.7vh, 5px) clamp(8px, 2.2vh, 14px);
             border-radius: 20px;
             font-weight: bold;
-            font-size: 1rem;
+            font-size: clamp(0.78rem, 2.4vh, 1rem);
             margin-bottom: 0.4rem;
         }
         .rank-S { background: linear-gradient(45deg, #ffd700, #ff9800); color: white; }
@@ -268,21 +318,22 @@
         .rank-C { background: #43a047; color: white; }
         .rank-D { background: #757575; color: white; }
 
-        .score-big { font-size: 3rem; color: #ff9800; font-weight: bold; margin: 4px 0; line-height: 1; }
-        .new-record { color: #e53935; font-weight: bold; font-size: 0.85rem; margin-bottom: 8px; display: none; }
+        .score-big { font-size: clamp(1.7rem, 7vh, 3rem); color: #ff9800; font-weight: bold; margin: 4px 0; line-height: 1; }
+        .new-record { color: #e53935; font-weight: bold; font-size: clamp(0.68rem, 1.9vh, 0.85rem); margin-bottom: 8px; display: none; }
         
         .loop-diagram {
             background: #f4f8ff;
             border: 1px solid #d0e2ff;
             border-radius: 10px;
-            padding: 10px;
-            margin: 10px 0;
+            padding: clamp(5px, 1.2vh, 10px);
+            margin: clamp(4px, 1.4vh, 10px) 0;
             text-align: left;
-            font-size: 0.85rem;
+            font-size: clamp(0.68rem, 1.9vh, 0.85rem);
             line-height: 1.7;
+            overflow-wrap: anywhere;
         }
         .diagram-label {
-            font-size: 0.75rem;
+            font-size: clamp(0.66rem, 1.7vh, 0.75rem);
             font-weight: bold;
             color: #4a90e2;
             margin-bottom: 4px;
@@ -323,15 +374,22 @@
 
         .score-breakdown {
             text-align: left;
-            font-size: 0.83rem;
+            font-size: clamp(0.66rem, 1.9vh, 0.83rem);
             background: #f8f9fa;
-            padding: 10px 12px;
+            padding: clamp(5px, 1.2vh, 10px) clamp(6px, 1.4vh, 12px);
             border-radius: 8px;
-            margin: 0.8rem 0;
+            margin: clamp(4px, 1.6vh, 0.8rem) 0;
             line-height: 1.6;
         }
         .penalty { color: #d32f2f; }
         .bonus-mult { color: #e65100; font-weight: bold; }
+
+        /* 極低画面: モーダルの行送りと補助テキストを圧縮 (幅組み替えなし=Lesson-003 の幅条件不要) */
+        @media (max-height: 480px) {
+            .loop-diagram { line-height: 1.45; }
+            .score-breakdown { line-height: 1.4; }
+            .btn-copy { margin-bottom: 6px; }
+        }
     /* タッチ遅延対策: ダブルタップズーム待ちを止める */
     html, body { touch-action: manipulation; }
     button, .chain-chip {
@@ -596,7 +654,8 @@
 
         if (resultModal) resultModal.style.display = 'none';
         if (startScreen) startScreen.style.display = 'none';
-        if (gameArea) gameArea.style.display = 'block';
+        if (gameArea) gameArea.style.display = 'flex';
+        document.body.classList.add('game-active');
         if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
         
         updateLuckyBanner();
