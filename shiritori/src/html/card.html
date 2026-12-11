@@ -365,6 +365,22 @@
             display: flex;
             justify-content: space-between;
         }
+        /* TASK-005 C-2 (D-107): ステージテキスト化後の折返し安全弁。左スパンは常時 1 行維持
+           （textContent は規定文言のまま、狭幅では視覚省略のみ）。折返すと +14px で
+           flex:1 の手札グリッドが圧縮され .card-meta クリップが出る（360x640 実測、
+           「手詰まり！」分岐で HEAD 既知の折返しと同根）。高さは一定でグリッド予算不変。 */
+        #deck-label-text {
+            flex: 0 1 auto;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #playable-count {
+            flex: 0 0 auto;
+            white-space: nowrap;
+            margin-left: 4px;
+        }
         .card-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
@@ -708,6 +724,8 @@
     <div class="highscore-box">
         <div>🏆 ハイスコア: <span id="best-score" class="highscore-val">0</span> 点</div>
         <div>🔗 最長ループ: <span id="best-loop" class="highscore-val">0</span> 枚</div>
+        <!-- TASK-005 C-3 (D-105): 到達ステージの最高値。既存 flex 行内のインラインテキストのみ -->
+        <div>♾ 最長ステージ: <span id="best-stage" class="highscore-val">0</span></div>
     </div>
 
     <div id="start-screen">
@@ -753,7 +771,9 @@
         </div>
 
         <div class="deck-label">
-            <span>🃏 手札カード（タップで選択）</span>
+            <!-- TASK-005 C-2 (D-107): 新規常時表示要素はこの左スパンのテキスト差し替えのみ
+                 （renderGame() が「♾ Stage N　🃏 手札カード（タップで選択）」へ更新。ボックス不作） -->
+            <span id="deck-label-text">🃏 手札カード（タップで選択）</span>
             <span id="playable-count" style="color:#5c6bc0;"></span>
         </div>
         <div class="card-grid" id="card-grid"></div>
@@ -775,6 +795,9 @@
         <div class="loop-diagram" id="loop-diagram"></div>
 
         <div class="score-breakdown" id="score-details"></div>
+        <!-- TASK-005 C-2/D-101: 次ステージボタンはモーダル内のみ・既存クラス(btn-start)流用。
+             ループクリア時のみ表示（ギブアップ/輪途切れでは非表示のまま） -->
+        <button id="btn-next-stage" class="btn-start" type="button" style="display:none; margin-bottom: clamp(6px, 1.5vh, 10px);">♾ 次のステージへ</button>
         <button id="btn-copy" class="btn-copy" type="button">📋 結果をコピーしてシェア</button>
         <button id="btn-retry" class="btn-start" type="button">新しい手札で遊ぶ</button>
     </div>
@@ -857,6 +880,12 @@
     var maxCombo = 0;
     var startTime = 0;
     var isPlaying = false;
+    // TASK-005 (D-101/D-105): ステージ制（メビウスの輪）状態。
+    // stage/runScore は IIFE 内メモリのみ。run = startGame →(loop clear→nextStage)* → ギブアップ。
+    // localStorage に新規追加されるキーは loopPuzzle_bestStage のみ（C-3）。
+    var stage = 1;
+    var runScore = 0;
+    var pendingAnchorCard = null; // ループクリア時にセットされ nextStage で消費されるアンカーカード
     var audioCtx = null;
     var lastShareText = '';
 
@@ -1307,13 +1336,21 @@
     function loadHighScores() {
         var bestScore = getStorage('loopPuzzle_bestScore') || 0;
         var bestLoop = getStorage('loopPuzzle_bestLoop') || 0;
+        var bestStage = getStorage('loopPuzzle_bestStage') || 0;
         var bestScoreEl = document.getElementById('best-score');
         var bestLoopEl = document.getElementById('best-loop');
+        var bestStageEl = document.getElementById('best-stage');
         if (bestScoreEl) bestScoreEl.textContent = bestScore;
         if (bestLoopEl) bestLoopEl.textContent = bestLoop;
+        if (bestStageEl) bestStageEl.textContent = bestStage;
     }
 
     function startGame() {
+        // TASK-005: startGame = run リセット（retry = Stage 1 からの新一回遊び。D-101）
+        stage = 1;
+        runScore = 0;
+        pendingAnchorCard = null;
+
         deck = generateSolvableDeck();
         luckyChars = pickLuckyCharsFromDeck(deck);
         chain = [];
@@ -1329,14 +1366,217 @@
         var startScreen = document.getElementById('start-screen');
         var gameArea = document.getElementById('game-area');
         var btnCopy = document.getElementById('btn-copy');
+        var btnNextStage = document.getElementById('btn-next-stage');
 
         if (resultModal) resultModal.style.display = 'none';
         if (startScreen) startScreen.style.display = 'none';
         if (gameArea) gameArea.style.display = 'flex';
         document.body.classList.add('game-active');
         if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
+        if (btnNextStage) btnNextStage.style.display = 'none';
 
         renderGame();
+    }
+
+    // TASK-005 (D-103/D-106): 次ステージ用の新規手札 14 枚を生成する。
+    // アンカー語を startWord に固定した閉ループ（アンカー+新語で ≥MIN_LOOP_TURNS 枚、
+    // 終語から getAcceptableStarts 経由でアンカー頭文字に戻る）を保証して充填する。
+    // 返り値: 新規 14 語（重複なし・前ステージ手札の語を含まず）/ null は D-106(c) —
+    // 続手（getAcceptableStarts(anchor.last) に始まる語）が次ステージ候補プール
+    // （CLEAN_WORDS − 前ステージ手札）に 1 枚も存在しない場合のみ。呼び出し側は
+    // 「♾ 輪が途切れた」run 終了へ遷移する。endGame の D-106(d) re-anchor を経ても
+    // ループ全語で自由続手が無い稀ケースのみで発火する（辞書自体に続手ゼロの語は現存しない）。
+    // prevWords（前ステージ手札の全語）はプールから除外する — REQ-02「前ステージ手札との
+    // 積集合 = {アンカー語}」の機械検証条件（アンカー自体は prevWords に含まれるため、
+    // 除外list に含めてからアンカーを先頭カードとして別途引き継ぐ）。
+    function generateStageDeck14(anchorWord, prevWords) {
+        var contStarts = getAcceptableStarts(getEffectiveLastChar(anchorWord));
+        var newPool = CLEAN_WORDS.filter(function(w) {
+            return prevWords.indexOf(w) === -1;
+        });
+        var hasContinuation = newPool.some(function(w) {
+            return contStarts.indexOf(w.charAt(0)) !== -1;
+        });
+        if (!hasContinuation) return null; // D-106(c) 発火条件
+
+        var wordsByFirst = {};
+        newPool.forEach(function(w) {
+            var f = w.charAt(0);
+            if (!wordsByFirst[f]) wordsByFirst[f] = [];
+            wordsByFirst[f].push(w);
+        });
+
+        // (a) アンカーから到達可能な閉ループを、隣接語をシャッフルした再帰 DFS で探す。
+        //     受理形状は 2 種（どちらも現行 selectCard の chain ループ判定で成立）:
+        //     A. アンカー通過輪: anchor → w1..wk →（閉じ tap=anchor）、k+1 ≥ MIN_LOOP_TURNS
+        //     B. アンカー外周回: anchor → p1..pi → c1..cm →（閉じ tap=c1）、m ≥ MIN_LOOP_TURNS
+        //        （p1..pi は寄り道として -10 枚ずつ計上される。旧実装は A しか作れず、
+        //        頭文字に戻る語が辞書に無いアンカー（計測で約 17%: えび・くも・つる 等）で
+        //        「ループ不存在 = 実質クリア不能」ステージを量産していたため B を追加。）
+        //     緩和受理はすべて getAcceptableStarts 経由 = Decision-003。
+        //     新語数上限 MAX_LOOP_CARDS、訪問予算 30000/試行 × 最大 8 試行。
+        var MAX_LOOP_CARDS = 8;
+        var selected = [];
+        var loopPath = null;
+        for (var attempt = 0; attempt < 8 && !loopPath; attempt++) {
+            var visits = 0;
+            var budget = 30000;
+            var path = [anchorWord];
+            var visited = {};
+            visited[anchorWord] = true;
+            var step = function(node) {
+                if (++visits > budget) return false;
+                var candidates = [];
+                getAcceptableStarts(getEffectiveLastChar(node)).forEach(function(ch) {
+                    (wordsByFirst[ch] || []).forEach(function(w) {
+                        if (w !== node && candidates.indexOf(w) === -1) candidates.push(w);
+                    });
+                });
+                for (var i = candidates.length - 1; i > 0; i--) {
+                    var j = Math.floor(Math.random() * (i + 1));
+                    var tmp = candidates[i]; candidates[i] = candidates[j]; candidates[j] = tmp;
+                }
+                for (var ci = 0; ci < candidates.length; ci++) {
+                    var w = candidates[ci];
+                    if (!visited[w]) {
+                        visited[w] = true;
+                        path.push(w);
+                        if (path.length - 1 < MAX_LOOP_CARDS && step(w)) return true;
+                        path.pop();
+                        delete visited[w];
+                    } else {
+                        // 周回発見: path[pos..end] + w(=path[pos] 再タップ) で輪が閉じる
+                        var pos = path.indexOf(w);
+                        if (pos >= 0 && path.length - pos >= MIN_LOOP_TURNS) return true;
+                    }
+                }
+                return false;
+            };
+            if (step(anchorWord)) loopPath = path.slice();
+        }
+        if (loopPath) selected = loopPath.slice(1); // アンカー本体はカードとして引き継ぐので新 14 枚には含めない
+
+        // (b) DFS 8 試行失敗時は通常のノイズ充填へ降格。続手保証は下の強制で担保する。
+        var pool = newPool.filter(function(w) {
+            return selected.indexOf(w) === -1;
+        });
+        while (selected.length < DECK_SIZE - 1 && pool.length > 0) {
+            var activeLastChars = [getEffectiveLastChar(anchorWord)];
+            selected.forEach(function(w) { activeLastChars.push(getEffectiveLastChar(w)); });
+            var connectedPool = pool.filter(function(w) {
+                for (var a = 0; a < activeLastChars.length; a++) {
+                    if (getAcceptableStarts(activeLastChars[a]).indexOf(w.charAt(0)) !== -1) return true;
+                }
+                return false;
+            });
+            var pickFrom = (connectedPool.length > 0 && Math.random() < 0.75) ? connectedPool : pool;
+            var chosen = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+            selected.push(chosen);
+            pool.splice(pool.indexOf(chosen), 1);
+        }
+
+        // D-106(b) 続手強制: 14 枚のうち 1 枚以上が必ず acceptableStarts(anchor.last) 始まり
+        // であること。満たさない場合のみ末尾 1 枚を続手語と入れ替える（ステージ開始直後の
+        // 一手詰まり = R-05 を構成上起こさない。AC-2(f) で機械検証）。
+        var hasCont = selected.some(function(w) {
+            return contStarts.indexOf(w.charAt(0)) !== -1;
+        });
+        if (!hasCont) {
+            for (var pi = 0; pi < pool.length; pi++) {
+                if (contStarts.indexOf(pool[pi].charAt(0)) !== -1) {
+                    selected[selected.length - 1] = pool[pi];
+                    break;
+                }
+            }
+        }
+
+        for (var i = selected.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = selected[i];
+            selected[i] = selected[j];
+            selected[j] = tmp;
+        }
+        return selected;
+    }
+
+    // TASK-005 (D-101/D-103/D-104): 「♾ Stage N+1 へ」タップ時のステージ遷移。
+    // モーダルを閉じ、手札 = アンカー 1 枚 + 新規 14 枚、chain=[アンカー] で再描画する。
+    // 転送 click 対策（R-06）は onTap の firedAt 初期値=作成時刻で担保される（機構は無変更）。
+    function advanceStage() {
+        if (isPlaying || !pendingAnchorCard) return;
+        var anchor = pendingAnchorCard;
+        var prevWords = deck.map(function(c) { return c.word; });
+        var newWords = generateStageDeck14(anchor.word, prevWords);
+        if (newWords === null) {
+            // D-106(c): 辞書に続手自体が存在しない → 継続不能として run 終了（通常到達しない）。
+            pendingAnchorCard = null;
+            showBrokenRing(anchor);
+            return;
+        }
+        pendingAnchorCard = null;
+
+        deck = [{ id: 0, word: anchor.word, first: anchor.first, last: anchor.last }];
+        newWords.forEach(function(w, i) {
+            deck.push({ id: i + 1, word: w, first: w.charAt(0), last: getEffectiveLastChar(w) });
+        });
+        chain = [0];
+        stage += 1;
+        isPlaying = true; // endGame で false になったものを戻す（これを忘れると Stage 2 の全タップが selectCard で無効化される）
+
+        // C-6 (D-104): ラッキー文字・コンボ・戻し回数・タイマーはステージ単位リセット
+        luckyChars = pickLuckyCharsFromDeck(deck);
+        currentCombo = 0;
+        maxCombo = 0;
+        undoCount = 0;
+        startTime = Date.now();
+        updateFeverTheme(0, false);
+
+        // 到達ステージ更新（bestStage = 到達したステージ数の最大。C-3/D-105）
+        var prevBestStage = Number(getStorage('loopPuzzle_bestStage') || 0);
+        if (stage > prevBestStage) {
+            setStorage('loopPuzzle_bestStage', stage);
+        }
+        loadHighScores();
+
+        var btnCopy = document.getElementById('btn-copy');
+        if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
+        var resultModal = document.getElementById('result-modal');
+        if (resultModal) resultModal.style.display = 'none';
+        // gameArea は表示維持（display 操作なし。現行 'flex' のまま — TASK-001 D-007 注意/C-7）
+
+        renderGame();
+
+        // D-109 (Optional): ♾ バナー。既存 .floating-combo（floatUpPop・980ms 削除）の流用で
+        // CSS keyframe 増設なし。ページ overflow にも影響しない（position:fixed）。
+        var banner = document.createElement('div');
+        banner.className = 'floating-combo';
+        banner.textContent = '♾ STAGE ' + stage;
+        banner.style.left = (window.innerWidth / 2) + 'px';
+        banner.style.top = (window.innerHeight * 0.4) + 'px';
+        banner.style.fontSize = '1.9rem';
+        banner.style.color = '#9c27b0';
+        document.body.appendChild(banner);
+        setTimeout(function() {
+            if (banner.parentNode) banner.parentNode.removeChild(banner);
+        }, 980);
+    }
+
+    // D-106(c) の run 終了フォールバックモーダル。次ステージボタンは非表示のまま、
+    // btn-retry（=startGame）で Stage 1 から再開できる。表示文言はパケット C-4 に従う。
+    function showBrokenRing(anchor) {
+        sfx.lose();
+        var endTitleEl = document.getElementById('end-title');
+        if (endTitleEl) endTitleEl.textContent = '♾ 輪が途切れた — Stage ' + stage + ' 達成';
+        var scoreDetailsEl = document.getElementById('score-details');
+        if (scoreDetailsEl) {
+            scoreDetailsEl.innerHTML +=
+                '<div>♾ 「' + anchor.word + '」から繋ぐ語が辞書にありません。' +
+                'run 終了（累計 <strong>' + runScore + '</strong> 点）</div>';
+        }
+        var btnNextStage = document.getElementById('btn-next-stage');
+        if (btnNextStage) btnNextStage.style.display = 'none';
+        var resultModal = document.getElementById('result-modal');
+        if (resultModal) resultModal.style.display = 'flex';
     }
 
     function selectCard(cardIndex, event) {
@@ -1420,6 +1660,12 @@
         var luckyDisplay = document.getElementById('lucky-chars-display');
         var btnUndo = document.getElementById('btn-undo');
         var playableCountEl = document.getElementById('playable-count');
+
+        // TASK-005 (C-2/D-107): 既存ラベルスパンのテキスト差し替えのみでステージを表示
+        var deckLabelText = document.getElementById('deck-label-text');
+        if (deckLabelText) {
+            deckLabelText.textContent = '♾ Stage ' + stage + '　🃏 手札カード（タップで選択）';
+        }
 
         var expectedChar = null;
         if (chain.length > 0) {
@@ -1570,7 +1816,8 @@
 
         if (type === 'loop') {
             sfx.win();
-            titleText = '🎉 パズルクリア！';
+            // TASK-005 C-5 (D-108): キー語「クリア」を維持しつつステージ番号を前置（既存ハーネス互換）
+            titleText = '🎉 Stage ' + stage + ' クリア！';
             var loopCardIndices = chain.slice(loopPos);
             loopTurns = loopCardIndices.length;
             loopChars = loopCardIndices.map(function(i) { return deck[i].word; }).join('').length;
@@ -1601,6 +1848,14 @@
         var multiplier = type === 'loop' ? (1 + achievedLuckyChars.length * 0.3) : 1.0;
         var rawScore = Math.max(0, baseScore + charBonus + comboBonus + timeBonus - detourPenalty - undoPenalty);
         var finalScore = Math.round(rawScore * multiplier);
+
+        // TASK-005 (C-3/D-105): run 累計はメモリ内（localStorage には bestStage のみ追加）。
+        // 既存 bestScore/bestLoop は「単一ステージ最高」のまま意味不変で更新続行。
+        runScore += finalScore;
+        var prevBestStage = Number(getStorage('loopPuzzle_bestStage') || 0);
+        if (stage > prevBestStage) {
+            setStorage('loopPuzzle_bestStage', stage);
+        }
 
         var prevBestScore = Number(getStorage('loopPuzzle_bestScore') || 0);
         var prevBestLoop = Number(getStorage('loopPuzzle_bestLoop') || 0);
@@ -1644,12 +1899,13 @@
                 var chainText = loopIndices.map(function(i) { return deck[i].word; }).concat([closingWord]).join(' → ');
                 var luckyText = achievedLuckyChars.length > 0 ? '✨ラッキー文字(' + achievedLuckyChars.join('・') + ')達成！' : '';
                 var undoText = undoCount === 0 ? '👑ノーミス達成！' : '↩戻し' + undoCount + '回';
-                lastShareText = '【🧩ループしりとり パズル編】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n' + loopTurns + '/15枚のループ完成！（最大' + maxCombo + 'コンボ） ' + undoText + ' ' + luckyText + '\n' + chainText + '\n' + GAME_URL;
+                // TASK-005: 既存構成維持 + ステージ行を追加（GAME_URL は末尾行のまま — TASK-003 制約）
+                lastShareText = '【🧩ループしりとり パズル編】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n♾ Stage ' + stage + ' クリア / 累計 ' + runScore + ' 点\n' + loopTurns + '/15枚のループ完成！（最大' + maxCombo + 'コンボ） ' + undoText + ' ' + luckyText + '\n' + chainText + '\n' + GAME_URL;
             } else {
                 var words = chain.map(function(i) { return deck[i].word; });
                 diagramEl.innerHTML = '<span class="diagram-label">📝 選択した履歴（' + chain.length + '枚）</span>' +
                     (words.length > 0 ? words.join(' → ') : '選択なし');
-                lastShareText = '【🧩ループしりとり パズル編】\nギブアップ（' + chain.length + '枚まで接続）\n' + GAME_URL;
+                lastShareText = '【🧩ループしりとり パズル編】\nギブアップ（' + chain.length + '枚まで接続）\n♾ Stage ' + stage + ' 到達 / 累計 ' + runScore + ' 点\n' + GAME_URL;
             }
         }
 
@@ -1659,7 +1915,9 @@
         var scoreDetailsEl = document.getElementById('score-details');
 
         if (endTitleEl) endTitleEl.textContent = titleText;
-        if (finalScoreEl) finalScoreEl.textContent = finalScore;
+        // D-105: ステージクリアモーダルの大スコア = そのステージのスコア、
+        // run 終了（ギブアップ）モーダルの大スコア = 今回の run 累計。内訳行で単段値も明示。
+        if (finalScoreEl) finalScoreEl.textContent = (type === 'loop') ? finalScore : runScore;
         if (newRecordEl) newRecordEl.style.display = isNewRecord ? 'block' : 'none';
 
         if (scoreDetailsEl) {
@@ -1676,7 +1934,47 @@
                 '<div>🔹 文字数ボーナス: <strong>+' + charBonus + '</strong> (' + loopChars + '文字)</div>' +
                 '<div>🔥 最大コンボボーナス: <strong>+' + comboBonus + '</strong> (最大 ' + maxCombo + 'コンボ)</div>' +
                 '<div>🔹 クリアタイムボーナス: <strong>+' + timeBonus + '</strong> (' + elapsedSec.toFixed(1) + '秒)</div>' +
-                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>' + luckyBonusLabel + '</strong></div>';
+                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>' + luckyBonusLabel + '</strong></div>' +
+                // TASK-005 C-3: 単段/累計のラベル明示（D-105）。ギブアップ時は「Stage N 到達 / 累計」行（AC-4）
+                (type === 'loop'
+                    ? '<div>♾ Stage ' + stage + ' クリア / このステージ <strong>' + finalScore + '</strong> 点 / run累計 <strong>' + runScore + '</strong> 点</div>'
+                    : '<div>🏁 Stage ' + stage + ' 到達 / run累計 <strong>' + runScore + '</strong> 点（今回の参加点含む）</div>');
+        }
+
+        // TASK-005 (D-101/D-102): ループクリア時のみ次ステージボタンを表示。
+        // アンカー = ループ区間の先頭カード（chain[loopPos]。閉じタップの語と同語 = 始点≡終点）。
+        // D-106(d) re-anchor（2026-12-10 ハーネス実測で追加）: 先頭語の続手が
+        // 「次ステージ候補プール（CLEAN_WORDS − 前ステージ手札）」に 1 枚も無い場合、
+        // ループは閉路なのだからループ内 2 番目以降の語を「始（終）点」として繰り越す。
+        // これにより REQ-02（積集合={アンカー}）と C-4(b)（続手 1 枚以上）を両立させる。
+        // （実測例: アンカー「すずめ」のめ行続手がすべて前手札に含まれ、再アンカー無しの
+        // 旧実装では「輪が途切れた」run 終了が約 1/10 ステージで発火していた。）
+        // ループ全語で自由続手が無い場合のみ先頭語のまま → advanceStage → D-106(c) run 終了。
+        // ギブアップは run 終了（ボタン非表示。btn-retry = startGame で Stage 1 から）。
+        if (type === 'loop') {
+            var prevHandWords = deck.map(function(c) { return c.word; });
+            var loopIdxs = chain.slice(loopPos);
+            var anchorCard = deck[chain[loopPos]];
+            for (var lai = 0; lai < loopIdxs.length; lai++) {
+                var candCard = deck[loopIdxs[lai]];
+                var candStarts = getAcceptableStarts(getEffectiveLastChar(candCard.word));
+                var freeCont = CLEAN_WORDS.some(function(w) {
+                    return prevHandWords.indexOf(w) === -1 && candStarts.indexOf(w.charAt(0)) !== -1;
+                });
+                if (freeCont) { anchorCard = candCard; break; }
+            }
+            pendingAnchorCard = anchorCard;
+        } else {
+            pendingAnchorCard = null;
+        }
+        var btnNextStageEl = document.getElementById('btn-next-stage');
+        if (btnNextStageEl) {
+            if (type === 'loop') {
+                btnNextStageEl.textContent = '♾ Stage ' + (stage + 1) + ' へ（「' + pendingAnchorCard.word + '」から）';
+                btnNextStageEl.style.display = 'block';
+            } else {
+                btnNextStageEl.style.display = 'none';
+            }
         }
 
         var resultModal = document.getElementById('result-modal');
@@ -1699,6 +1997,18 @@
 
     // タッチ遅延対策: pointerup で反応するタップ判定。
     // 10px 以上動いたらスクロールとして発火させない。キーボード操作は click 経路で受ける。
+    // TASK-005: 互換 click（touch/pen の ~0-500ms 後にブラウザが生成する click）の抑止。
+    // 実測スタック: btn-next-stage tap → advanceStage → +4ms で compat click が btn-undo に
+    // 当たり undoMove（320x568、2026-12-10 ハーネス L1）。旧 firedAt ガードは「要素作成
+    // 時刻」基準のため、再作成されない既存要素（btn-undo 等）への転送 click を防げない。
+    // マウス/キーボード由来 click は誤検知しない（pointerType 'mouse' は武装せず、
+    // sourceCapabilities は互換 click のみ true。未実装エンジン（Safari）は
+    // pointerType フォールバックで拾う）。合成 MouseEvent('click') は both 非該当で発火。
+    var lastTouchPointerUpAt = 0;
+    document.addEventListener('pointerup', function(e) {
+        if (e.pointerType && e.pointerType !== 'mouse') lastTouchPointerUpAt = Date.now();
+    }, true);
+
     function onTap(el, fn) {
         // firedAt の初期値は「要素作成時刻」(TASK-002 Bug-1 / Debt-003 対策)。
         // pointerup の処理中に DOM が再構築されると（例: 「新しい手札で遊ぶ」→
@@ -1721,6 +2031,10 @@
         });
         el.addEventListener('pointercancel', function() { firedAt = 0; });
         el.addEventListener('click', function(e) {
+            // TASK-005: 互換 click のみ抑止（上記）。マウス click・keyboard 発火・
+            // 合成 MouseEvent はここを通過し、既存の firedAt 窓判定のみで動作する。
+            if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return;
+            if (Date.now() - lastTouchPointerUpAt < 500) return;
             if (Date.now() - firedAt > 500) fn(e);
         });
     }
@@ -1732,6 +2046,7 @@
         var btnUndo = document.getElementById('btn-undo');
         var btnGiveup = document.getElementById('btn-giveup');
         var btnCopy = document.getElementById('btn-copy');
+        var btnNextStage = document.getElementById('btn-next-stage');
         var chainBox = document.getElementById('chain-box');
 
         if (btnStartMain) onTap(btnStartMain, startGame);
@@ -1739,6 +2054,8 @@
         if (btnUndo) onTap(btnUndo, undoMove);
         if (btnGiveup) onTap(btnGiveup, function() { endGame('giveup'); });
         if (btnCopy) btnCopy.addEventListener('click', copyResult);
+        // TASK-005: 次ステージへ（onTap は既存機構そのまま = R-06 の転送 click 保護を含む）
+        if (btnNextStage) onTap(btnNextStage, advanceStage);
 
         if (chainBox) {
             onTap(chainBox, function(e) {

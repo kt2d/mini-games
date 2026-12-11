@@ -384,11 +384,38 @@
         .penalty { color: #d32f2f; }
         .bonus-mult { color: #e65100; font-weight: bold; }
 
+        /* TASK-006 (R-01 mitigation): 極低画面でのモーダル内容の行予算圧縮。
+           ステージクリアモーダルは「次ステージボタン + 単段/run累計行」で HEAD 比 ~+50px 伸び、
+           ベースラインが上限近傍だった極低 viewport（844×390 / 320×480 / 280×653）では
+           モーダル内ボタンがビューポートからはみ出し TASK-004 measure ゲート（clip）に抵触する。
+           モーダルは Decision-002 で宣言済みの内部スクロール安全弁要素 — 余白・行送り・パディングのみ
+           圧縮する（新規ボックス不作=D-107・フォントサイズは据え置き=CR-002 下限に余裕・
+           非該当 viewport の既存 5 フェーズ幾何は無変更）。 */
+        @media (max-height: 700px) {
+            .modal-content { padding-top: clamp(8px, 2vh, 14px); padding-bottom: clamp(8px, 2vh, 14px); }
+            .rank-badge { margin-bottom: 0; }
+            .score-big { margin-top: 0; margin-bottom: 0; }
+            .new-record { margin-bottom: 4px; }
+            .loop-diagram { margin-top: 2px; margin-bottom: 2px; }
+            .score-breakdown { margin-top: 2px; margin-bottom: 2px; }
+            .btn-copy { margin-bottom: 6px; }
+            #btn-next-stage {
+                font-size: clamp(0.75rem, 1.9vh, 0.9rem);
+                padding: clamp(5px, 1.1vh, 9px) clamp(10px, 2.4vh, 16px);
+                margin-bottom: 4px;
+            }
+        }
         /* 極低画面: モーダルの行送りと補助テキストを圧縮 (幅組み替えなし=Lesson-003 の幅条件不要) */
         @media (max-height: 480px) {
             .loop-diagram { line-height: 1.45; }
-            .score-breakdown { line-height: 1.4; }
-            .btn-copy { margin-bottom: 6px; }
+            .score-breakdown { line-height: 1.3; }
+            .btn-copy { margin-bottom: 4px; }
+            /* TASK-006 R-01: 844×390 のゲート余裕確保（HEAD ベースラインで既にモーダル高が
+               ビューポート上限近傍のクラス。余白のみの追加圧縮・上述と同じ安全弁範囲内） */
+            .modal-content { padding-top: 6px; padding-bottom: 6px; }
+            .new-record { margin-bottom: 2px; }
+            .diagram-label { margin-bottom: 2px; }
+            #btn-next-stage { margin-bottom: 2px; }
         }
     /* タッチ遅延対策: ダブルタップズーム待ちを止める */
     html, body { touch-action: manipulation; }
@@ -408,6 +435,8 @@
     <div class="highscore-box">
         <div>🏆 ハイスコア: <span id="best-score" class="highscore-val">0</span> 点</div>
         <div>🔗 最長ループ: <span id="best-loop" class="highscore-val">0</span> 手</div>
+        <!-- TASK-006 (C-3/D-105): 到達ステージ数の最高。既存 flex 行内テキスト・新規ボックス不作 (D-107) -->
+        <div>♾ 最長ステージ: <span id="best-stage" class="highscore-val">0</span></div>
     </div>
 
     <div id="start-screen">
@@ -442,7 +471,8 @@
                 <span id="next-char-display" class="next-char">自由</span>
             </div>
             <div class="status-item" style="border-left: 1px solid #d0e1ff;">
-                <div class="status-label">現在の手数</div>
+                <!-- TASK-006 (C-2/D-107): ステージ表示はこの既存ラベルのインラインテキストへ差し替える（新規ボックス不作） -->
+                <div class="status-label" id="turn-label">現在の手数</div>
                 <span id="turn-display" class="turn-count">0</span> 手目
             </div>
         </div>
@@ -467,6 +497,8 @@
         <div class="loop-diagram" id="loop-diagram"></div>
 
         <div class="score-breakdown" id="score-details"></div>
+        <!-- TASK-006 (D-101/D-107): 次ステージボタンはモーダル内のみ・既存 .btn-start クラス流用（card.html と同形）。クリア時のみ表示 -->
+        <button id="btn-next-stage" class="btn-start" type="button" style="display:none; margin-bottom: clamp(6px, 1.5vh, 10px);">♾ 次のステージへ</button>
         <button id="btn-copy" class="btn-copy" type="button">📋 結果をコピーしてシェア</button>
         <button id="btn-retry" class="btn-start" type="button">もう一度遊ぶ</button>
     </div>
@@ -492,6 +524,13 @@
     var isPlaying = false;
     var audioCtx = null;
     var lastShareText = '';
+    // TASK-006 (D-101/D-105): run ステージ状態。メモリ内のみ（localStorage に追加するのは
+    // loopShiritori_bestStage のみ・C-3）。stage は startGame で 1 に戻る。
+    var stage = 1;
+    var runScore = 0;
+    // nextStage に引き渡すアンカー = history[loopIndex]（{raw, norm} を保持のまま）。
+    // free は同一語の再入力でループを閉じるため区間先頭語 = 終点（D-102・始＝終）。
+    var pendingAnchorItem = null;
 
     function getStorage(key) {
         try { return localStorage.getItem(key); } catch (e) { return null; }
@@ -542,10 +581,13 @@
     function loadHighScores() {
         var bestScore = getStorage('loopShiritori_bestScore') || 0;
         var bestLoop = getStorage('loopShiritori_bestLoop') || 0;
+        var bestStage = getStorage('loopShiritori_bestStage') || 0;
         var bestScoreEl = document.getElementById('best-score');
         var bestLoopEl = document.getElementById('best-loop');
+        var bestStageEl = document.getElementById('best-stage');
         if (bestScoreEl) bestScoreEl.textContent = bestScore;
         if (bestLoopEl) bestLoopEl.textContent = bestLoop;
+        if (bestStageEl) bestStageEl.textContent = bestStage;
     }
 
     function pickLuckyChars() {
@@ -635,6 +677,10 @@
     }
 
     function startGame() {
+        // TASK-006 (C-4): 新規 play = run リセット。ゲーム開始も retry も Stage 1 から。
+        stage = 1;
+        runScore = 0;
+        pendingAnchorItem = null;
         history = [];
         luckyChars = pickLuckyChars();
         gameStartTime = Date.now();
@@ -645,10 +691,12 @@
         var startScreen = document.getElementById('start-screen');
         var gameArea = document.getElementById('game-area');
         var btnCopy = document.getElementById('btn-copy');
+        var btnNextStage = document.getElementById('btn-next-stage');
         var wordList = document.getElementById('word-list');
         var inputEl = document.getElementById('word-input');
         var messageEl = document.getElementById('message');
         var turnDisplay = document.getElementById('turn-display');
+        var turnLabel = document.getElementById('turn-label');
         var nextCharDisplay = document.getElementById('next-char-display');
         var timerBar = document.getElementById('timer-bar');
 
@@ -657,6 +705,7 @@
         if (gameArea) gameArea.style.display = 'flex';
         document.body.classList.add('game-active');
         if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
+        if (btnNextStage) btnNextStage.style.display = 'none';
         
         updateLuckyBanner();
 
@@ -667,6 +716,7 @@
         }
         if (messageEl) messageEl.textContent = '';
         if (turnDisplay) turnDisplay.textContent = '0';
+        if (turnLabel) turnLabel.textContent = 'Stage 1 手数';
         if (nextCharDisplay) {
             nextCharDisplay.textContent = '自由';
             nextCharDisplay.style.color = '#333';
@@ -805,6 +855,9 @@
 
         updateLuckyBanner();
         if (turnDisplay) turnDisplay.textContent = history.length;
+        // TASK-006 (C-2/D-107): 既存ラベルのテキストでステージ表示（同階級フォント・ボックス不作）
+        var turnLabel = document.getElementById('turn-label');
+        if (turnLabel) turnLabel.textContent = 'Stage ' + stage + ' 手数';
 
         if (nextCharDisplay) {
             nextCharDisplay.textContent = nextChar;
@@ -840,7 +893,8 @@
 
         if (type === 'loop') {
             sfx.win();
-            titleText = '🎉 ループ完成！';
+            // TASK-006 (D-108): 既存キー語「ループ完成」をサブストリング維持 + ステージ番号前置（C-5）
+            titleText = '🎉 Stage ' + stage + ' ループ完成！';
             var loopItems = history.slice(loopIndex);
             loopTurns = loopItems.length;
             loopChars = loopItems.map(function(i) { return i.raw; }).join('').length;
@@ -872,6 +926,15 @@
         var multiplier = type === 'loop' ? (1 + achievedLuckyChars.length * 0.3) : 1.0;
         var rawScore = Math.max(0, baseScore + charBonus + timeBonus - penalty);
         var finalScore = Math.round(rawScore * multiplier);
+
+        // TASK-006 (C-3/D-105): run 累計はメモリ内（localStorage に追加するのは bestStage のみ）。
+        // 既存 bestScore/bestLoop は「単一ステージ最高」のまま意味不変で更新続行。
+        // timeout/dead_n は現行の参加点計算 + runScore 加算で run 終了表示に使う。
+        runScore += finalScore;
+        var prevBestStage = Number(getStorage('loopShiritori_bestStage') || 0);
+        if (stage > prevBestStage) {
+            setStorage('loopShiritori_bestStage', stage);
+        }
 
         var prevBestScore = Number(getStorage('loopShiritori_bestScore') || 0);
         var prevBestLoop = Number(getStorage('loopShiritori_bestLoop') || 0);
@@ -913,12 +976,13 @@
 
                 var chainText = loopItems2.map(function(i) { return i.raw; }).concat([closingWord]).join(' → ');
                 var luckyText = achievedLuckyChars.length > 0 ? '✨ラッキー文字(' + achievedLuckyChars.join('・') + ')達成！' : '';
-                lastShareText = '【🔁ループしりとり】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n' + loopTurns + '単語のループ完成！ ' + luckyText + '\n' + chainText;
+                // TASK-006 (C-3): 既存構成維持 + ステージ行（card.html と同一語彙）。free は GAME_URL なし（追加しない）
+                lastShareText = '【🔁ループしりとり】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n♾ Stage ' + stage + ' クリア / 累計 ' + runScore + ' 点\n' + loopTurns + '単語のループ完成！ ' + luckyText + '\n' + chainText;
             } else {
                 var chainItems = history.map(function(i) { return i.raw; });
                 diagramEl.innerHTML = '<span class="diagram-label">📝 今回の履歴（' + history.length + '単語）</span>' +
                     (chainItems.length > 0 ? chainItems.join(' → ') : '入力なし');
-                lastShareText = '【🔁ループしりとり】\nスコア: ' + finalScore + '点（' + titleText + '）\n記録: ' + history.length + '単語まで到達！';
+                lastShareText = '【🔁ループしりとり】\nスコア: ' + finalScore + '点（' + titleText + '）\n♾ Stage ' + stage + ' 到達 / 累計 ' + runScore + ' 点\n記録: ' + history.length + '単語まで到達！';
             }
         }
 
@@ -928,7 +992,9 @@
         var scoreDetailsEl = document.getElementById('score-details');
 
         if (endTitleEl) endTitleEl.textContent = titleText;
-        if (finalScoreEl) finalScoreEl.textContent = finalScore;
+        // D-105: ステージクリアモーダルの大スコア = そのステージのスコア、
+        // run 終了（timeout/dead_n）モーダルの大スコア = 今回の run 累計。内訳行で単段値も明示。
+        if (finalScoreEl) finalScoreEl.textContent = (type === 'loop') ? finalScore : runScore;
         if (newRecordEl) newRecordEl.style.display = isNewRecord ? 'block' : 'none';
 
         if (scoreDetailsEl) {
@@ -943,10 +1009,85 @@
                 '<div class="penalty">🔹 寄り道ペナルティ: <strong>-' + penalty + '</strong> (ループ前 ' + beforeTurns + '単語)</div>' +
                 '<div>🔹 文字数ボーナス: <strong>+' + charBonus + '</strong> (' + loopChars + '文字)</div>' +
                 '<div>🔹 スピードボーナス: <strong>+' + timeBonus + '</strong> (平均 ' + avgTime.toFixed(1) + '秒/手)</div>' +
-                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>' + luckyBonusLabel + '</strong></div>';
+                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>' + luckyBonusLabel + '</strong></div>' +
+                // TASK-006 C-3: 単段/累計のラベル明示（D-105）。run 終了時は「Stage N 到達 / 累計」行（AC-4・card.html と同一語彙）
+                (type === 'loop'
+                    ? '<div>♾ Stage ' + stage + ' クリア / このステージ <strong>' + finalScore + '</strong> 点 / run累計 <strong>' + runScore + '</strong> 点</div>'
+                    : '<div>🏁 Stage ' + stage + ' 到達 / run累計 <strong>' + runScore + '</strong> 点（今回の参加点含む）</div>');
         }
+
+        // TASK-006 (D-101/D-102): ループクリア時のみ次ステージボタンを表示。
+        // アンカー = ループ区間の先頭語 history[loopIndex]（free は同一語の再入力で閉じるため
+        // 区間先頭語 = 終点 = 原文の「始（終）点の言葉」。card のような re-anchor(D-106(d)) は
+        // 入力型では不要 — 続手はプレイヤー入力で、辞書手里制約による手詰まりが存在しない）。
+        // run 終了（timeout/dead_n）はボタン非表示。btn-retry = startGame で Stage 1 から。
+        if (type === 'loop') {
+            pendingAnchorItem = history[loopIndex];
+        } else {
+            pendingAnchorItem = null;
+        }
+        var btnNextStageEl = document.getElementById('btn-next-stage');
+        if (btnNextStageEl) {
+            if (type === 'loop') {
+                btnNextStageEl.textContent = '♾ Stage ' + (stage + 1) + ' へ（「' + pendingAnchorItem.raw + '」から）';
+                btnNextStageEl.style.display = 'block';
+            } else {
+                btnNextStageEl.style.display = 'none';
+            }
+        }
+
         var resultModal = document.getElementById('result-modal');
         if (resultModal) resultModal.style.display = 'flex';
+    }
+
+    // TASK-006 (C-4/D-101/D-104): 「♾ Stage N+1 へ」タップ時のステージ遷移。
+    // history = [アンカー]（1 手配置済み・待ち受け = アンカーの実効最終文字・strict 一致）で
+    // 新ステージ開始。lucky 再抽選・タイマーリセット再開（endGame で clearInterval 済みだが
+    // interval 多重生成防止のため安全側に clearInterval してから再設定）。♾ 演出 (D-109) は
+    // free に .floating-combo 機構がないため本次第では実施しない（CSS keyframe 増設を避ける）。
+    function nextStage() {
+        if (isPlaying || !pendingAnchorItem) return;
+        history = [pendingAnchorItem];
+        pendingAnchorItem = null;
+        stage += 1;
+
+        // C-6 (D-104): ラッキー文字・タイマーはステージ単位リセット
+        luckyChars = pickLuckyChars();
+        gameStartTime = Date.now();
+        turnStartTime = Date.now();
+        isPlaying = true; // endGame で false になったものを戻す（これを忘れると Stage 2 の入力が全消える）
+
+        // 到達ステージ更新（bestStage = 到達したステージ数の最大。C-3/D-105）
+        var prevBestStage = Number(getStorage('loopShiritori_bestStage') || 0);
+        if (stage > prevBestStage) {
+            setStorage('loopShiritori_bestStage', stage);
+        }
+        loadHighScores();
+
+        var btnCopy = document.getElementById('btn-copy');
+        if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
+        var resultModal = document.getElementById('result-modal');
+        if (resultModal) resultModal.style.display = 'none';
+
+        // タイマー再開（startGame と同じ手順。interval 多重生成に注意）
+        if (timerInterval) clearInterval(timerInterval);
+        timerInterval = setInterval(updateTimer, 50);
+        var timerBar = document.getElementById('timer-bar');
+        if (timerBar) {
+            timerBar.style.width = '100%';
+            timerBar.style.backgroundColor = '#4caf50';
+        }
+
+        var messageEl = document.getElementById('message');
+        if (messageEl) messageEl.textContent = '';
+        var inputEl = document.getElementById('word-input');
+        if (inputEl) {
+            inputEl.value = '';
+            inputEl.focus();
+        }
+
+        // 1 手目アンカー・待ち受け=その実効最終文字・「Stage N 手数」ラベルを描画（既存ロジック）
+        updateUI();
     }
 
     function copyResult() {
@@ -989,11 +1130,14 @@
         var btnRetry = document.getElementById('btn-retry');
         var btnSubmit = document.getElementById('btn-submit');
         var btnCopy = document.getElementById('btn-copy');
+        var btnNextStage = document.getElementById('btn-next-stage');
         var inputEl = document.getElementById('word-input');
 
         if (btnStartMain) onTap(btnStartMain, startGame);
         if (btnRetry) onTap(btnRetry, startGame);
         if (btnSubmit) onTap(btnSubmit, submitWord);
+        // TASK-006 (C-1/Constraint-002): 新ボタンも onTap 経由（firedAt 機構は無変更・持ち込み禁止）
+        if (btnNextStage) onTap(btnNextStage, nextStage);
         if (btnCopy) btnCopy.addEventListener('click', copyResult);
         if (inputEl) {
             inputEl.addEventListener('keydown', function(e) {
