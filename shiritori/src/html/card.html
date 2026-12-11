@@ -795,9 +795,10 @@
         <div class="loop-diagram" id="loop-diagram"></div>
 
         <div class="score-breakdown" id="score-details"></div>
-        <!-- TASK-005 C-2/D-101: 次ステージボタンはモーダル内のみ・既存クラス(btn-start)流用。
-             ループクリア時のみ表示（ギブアップ/輪途切れでは非表示のまま） -->
-        <button id="btn-next-stage" class="btn-start" type="button" style="display:none; margin-bottom: clamp(6px, 1.5vh, 10px);">♾ 次のステージへ</button>
+        <!-- TASK-007 (OQ-2 オーナー裁定 2026-12-11「モーダルは出さずにシームレスに進める」):
+             ループクリアは遷移モーダルを経ず advanceStage() で即次ステージへ。
+             遷移経路から不要となった #btn-next-stage は削除（D-101 改訂層は 10_plan.md）。
+             本モーダルは run 終了（ギブアップ/輪が途切れた）時のみ表示される。 -->
         <button id="btn-copy" class="btn-copy" type="button">📋 結果をコピーしてシェア</button>
         <button id="btn-retry" class="btn-start" type="button">新しい手札で遊ぶ</button>
     </div>
@@ -808,6 +809,11 @@
     var MIN_LOOP_TURNS = 4;
     var DECK_SIZE = 15;
     var UNDO_PENALTY_PER_USE = 50;
+    // TASK-008 短縮ループペナルティ（オーナー 2026-12-11「前ステージのループより短い場合に点数の
+    // ペナルティが欲しい」）: 乗算ペナルティの下限係数。係数 = max(SHRINK_FLOOR, 今段語数/前段語数)。
+    // 0.5 = 1 ステージで最大 -50%（進行は死ぬほど重くしない）。既定値は Implement 裁定・レビュー調整可
+    // （数値根拠と感度例: 30_implement/TASK-008.md）。free.html と同一設計。
+    var SHRINK_FLOOR = 0.5;
     // TASK-003 Item-1: 共有テキスト末尾に載せるゲーム URL（GitHub Pages ルート配信）。
     // 文字列定数のみで共有テキストに連結する（読み込み動作なし = Constraint-001 整合）。
     var GAME_URL = 'https://kt2d.github.io/mini-games/shiritori/src/html/card.html';
@@ -881,11 +887,16 @@
     var startTime = 0;
     var isPlaying = false;
     // TASK-005 (D-101/D-105): ステージ制（メビウスの輪）状態。
-    // stage/runScore は IIFE 内メモリのみ。run = startGame →(loop clear→nextStage)* → ギブアップ。
+    // stage/runScore は IIFE 内メモリのみ。run = startGame →(loop clear→advanceStage)* → ギブアップ/輪途切れ。
+    // TASK-007 (OQ-2 オーナー裁定 2026-12-11): loop clear はモーダルを経ないシームレス遷移。
     // localStorage に新規追加されるキーは loopPuzzle_bestStage のみ（C-3）。
     var stage = 1;
     var runScore = 0;
-    var pendingAnchorCard = null; // ループクリア時にセットされ nextStage で消費されるアンカーカード
+    var pendingAnchorCard = null; // ループクリア時にセットされ advanceStage で消費されるアンカーカード
+    // TASK-008: 前ステージのループ語数（= endGame loop 判定の loopTurns。stage/runScore と同様
+    // IIFE 内メモリのみ・startGame で 0 リセット）。0 = 前段なし（Stage 1 = ペナルティ対象外）。
+    var prevLoopTurns = 0;
+    var lastShrinkRatio = 1; // 直近ループクリアに適用した乗算係数（♾ バナー表示用。startGame で 1）
     var audioCtx = null;
     var lastShareText = '';
 
@@ -1350,6 +1361,8 @@
         stage = 1;
         runScore = 0;
         pendingAnchorCard = null;
+        prevLoopTurns = 0; // TASK-008: 新一回 = 前段なし（Stage 1 は短縮ペナルティ対象外）
+        lastShrinkRatio = 1;
 
         deck = generateSolvableDeck();
         luckyChars = pickLuckyCharsFromDeck(deck);
@@ -1366,14 +1379,12 @@
         var startScreen = document.getElementById('start-screen');
         var gameArea = document.getElementById('game-area');
         var btnCopy = document.getElementById('btn-copy');
-        var btnNextStage = document.getElementById('btn-next-stage');
 
         if (resultModal) resultModal.style.display = 'none';
         if (startScreen) startScreen.style.display = 'none';
         if (gameArea) gameArea.style.display = 'flex';
         document.body.classList.add('game-active');
         if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
-        if (btnNextStage) btnNextStage.style.display = 'none';
 
         renderGame();
     }
@@ -1499,9 +1510,11 @@
         return selected;
     }
 
-    // TASK-005 (D-101/D-103/D-104): 「♾ Stage N+1 へ」タップ時のステージ遷移。
-    // モーダルを閉じ、手札 = アンカー 1 枚 + 新規 14 枚、chain=[アンカー] で再描画する。
-    // 転送 click 対策（R-06）は onTap の firedAt 初期値=作成時刻で担保される（機構は無変更）。
+    // TASK-005 (D-103/D-104) / TASK-007 (OQ-2 オーナー裁定 2026-12-11「モーダルは出さずに
+    // シームレスに進める」): ループクリア時、endGame('loop') から同期的に呼ばれる即次ステージ遷移。
+    // 手札 = アンカー 1 枚 + 新規 14 枚、chain=[アンカー] で再描画する（モーダルは表示しない）。
+    // 転送 click 対策（R-06）: 閉じタップ自体が touch/pen pointerup なので lastTouchPointerUpAt
+    // ガード（IMPL-D-005-3）で再描画後 500ms の互換 click は抑止される（機構は無変更）。
     function advanceStage() {
         if (isPlaying || !pendingAnchorCard) return;
         var anchor = pendingAnchorCard;
@@ -1546,11 +1559,16 @@
 
         renderGame();
 
-        // D-109 (Optional): ♾ バナー。既存 .floating-combo（floatUpPop・980ms 削除）の流用で
-        // CSS keyframe 増設なし。ページ overflow にも影響しない（position:fixed）。
+        // D-109 (Optional) / TASK-007 演出追加入口: ♾ バナー。既存 .floating-combo（floatUpPop・
+        // 980ms 削除）の流用で CSS keyframe 増設なし。ページ overflow にも影響しない（position:fixed）。
+        // オーナー指示「演出はあとで追加」= 今後の演出はこの遷移直後（本ブロック位置）に継ぐ。
         var banner = document.createElement('div');
         banner.className = 'floating-combo';
-        banner.textContent = '♾ STAGE ' + stage;
+        // TASK-008: 短縮ペナルティの可視化は最小（同一バナーのテキストのみ・新規ボックス不作 D-107/
+        // position:fixed でページ overflow 影響なし）。id は検証の安定観測点。
+        banner.id = 'stage-banner';
+        banner.textContent = '♾ STAGE ' + stage +
+            (lastShrinkRatio < 1 ? ' ⚠×' + lastShrinkRatio.toFixed(2) : '');
         banner.style.left = (window.innerWidth / 2) + 'px';
         banner.style.top = (window.innerHeight * 0.4) + 'px';
         banner.style.fontSize = '1.9rem';
@@ -1561,20 +1579,24 @@
         }, 980);
     }
 
-    // D-106(c) の run 終了フォールバックモーダル。次ステージボタンは非表示のまま、
+    // D-106(c) の run 終了フォールバックモーダル（run 終了 = モーダル表示は TASK-007 でも不変）。
     // btn-retry（=startGame）で Stage 1 から再開できる。表示文言はパケット C-4 に従う。
+    // TASK-007: ループクリアがモーダルを書かなくなったため、当経路は単独で
+    // 大スコア=run 累計（D-105 の run 終了モーダル意味）と内訳行を描く（+= ではなく = で書く）。
     function showBrokenRing(anchor) {
         sfx.lose();
         var endTitleEl = document.getElementById('end-title');
         if (endTitleEl) endTitleEl.textContent = '♾ 輪が途切れた — Stage ' + stage + ' 達成';
+        var finalScoreEl = document.getElementById('final-score');
+        if (finalScoreEl) finalScoreEl.textContent = runScore;
+        var newRecordEl = document.getElementById('new-record');
+        if (newRecordEl) newRecordEl.style.display = 'none';
         var scoreDetailsEl = document.getElementById('score-details');
         if (scoreDetailsEl) {
-            scoreDetailsEl.innerHTML +=
+            scoreDetailsEl.innerHTML =
                 '<div>♾ 「' + anchor.word + '」から繋ぐ語が辞書にありません。' +
                 'run 終了（累計 <strong>' + runScore + '</strong> 点）</div>';
         }
-        var btnNextStage = document.getElementById('btn-next-stage');
-        if (btnNextStage) btnNextStage.style.display = 'none';
         var resultModal = document.getElementById('result-modal');
         if (resultModal) resultModal.style.display = 'flex';
     }
@@ -1816,8 +1838,8 @@
 
         if (type === 'loop') {
             sfx.win();
-            // TASK-005 C-5 (D-108): キー語「クリア」を維持しつつステージ番号を前置（既存ハーネス互換）
-            titleText = '🎉 Stage ' + stage + ' クリア！';
+            // TASK-007: D-108 のクリアタイトル（旧「🎉 Stage N クリア！」モーダル）は
+            // シームレス遷移で非表示となったため組立なし（titleText は run 終了モーダル専用）。
             var loopCardIndices = chain.slice(loopPos);
             loopTurns = loopCardIndices.length;
             loopChars = loopCardIndices.map(function(i) { return deck[i].word; }).join('').length;
@@ -1849,6 +1871,22 @@
         var rawScore = Math.max(0, baseScore + charBonus + comboBonus + timeBonus - detourPenalty - undoPenalty);
         var finalScore = Math.round(rawScore * multiplier);
 
+        // TASK-008 短縮ループペナルティ（オーナー 2026-12-11「前ステージのループより短い場合に点数の
+        // ペナルティが欲しい」/ 動機「ループをつなげてとりあえずステージを進めるのが得か損かの分岐」）:
+        // 今段のループ語数 < 前段のループ語数 なら、単段得点に乗算ペナルティを適用する。
+        // 適用位置 = ラッキー倍率適用後・`runScore +=` と best* 比較の**前**。つまり run 累計・
+        // bestScore（単段最高）・NEW RECORD 表示はすべてペナルティ適用後の値（短縮ループは単段記録になれない）。
+        // bestStage（到達）と bestLoop（語数）はスコアでないので無変更。Stage 1（prevLoopTurns=0）と
+        // 等長・延長は対象外。乗算なので得点は負にならない（give-up 参加点経路も無影響）。
+        // 感度（閾値例）と係数根拠 = 30_implement/TASK-008.md。free.html と同一設計。
+        var shrinkRatio = 1;
+        if (type === 'loop' && prevLoopTurns > 0 && loopTurns < prevLoopTurns) {
+            shrinkRatio = Math.max(SHRINK_FLOOR, loopTurns / prevLoopTurns);
+            finalScore = Math.round(finalScore * shrinkRatio);
+        }
+        lastShrinkRatio = shrinkRatio;
+        if (type === 'loop') prevLoopTurns = loopTurns; // 次段の基準 = 今回のループ語数（ペナルティ前の実測長）
+
         // TASK-005 (C-3/D-105): run 累計はメモリ内（localStorage には bestStage のみ追加）。
         // 既存 bestScore/bestLoop は「単一ステージ最高」のまま意味不変で更新続行。
         runScore += finalScore;
@@ -1870,87 +1908,15 @@
         }
         loadHighScores();
 
-        var rank = getRank(finalScore, type === 'loop');
-        var rankBadge = document.getElementById('rank-badge');
-        if (rankBadge) {
-            rankBadge.textContent = rank.label;
-            rankBadge.className = 'rank-badge ' + rank.class;
-        }
-
-        var diagramEl = document.getElementById('loop-diagram');
-        if (diagramEl) {
-            if (type === 'loop') {
-                var detourIndices = chain.slice(0, loopPos);
-                var loopIndices = chain.slice(loopPos);
-
-                var html = '<span class="diagram-label">🔄 完成したループ経路（' + loopTurns + ' / 15枚の輪）</span>';
-                if (detourIndices.length > 0) {
-                    html += detourIndices.map(function(i) { return '<span class="node-detour">' + deck[i].word + '</span>'; }).join('<span class="arrow">→</span>');
-                    html += '<span class="arrow">→</span>';
-                }
-                html += loopIndices.map(function(i) {
-                    var w = deck[i].word;
-                    var hasLucky = getMatchedLuckyChars(w).length > 0;
-                    return '<span class="node-loop ' + (hasLucky ? 'has-lucky' : '') + '">' + w + '</span>';
-                }).join('<span class="arrow">→</span>');
-                html += '<span class="arrow">→</span><span class="node-close">' + closingWord + '</span>';
-                diagramEl.innerHTML = html;
-
-                var chainText = loopIndices.map(function(i) { return deck[i].word; }).concat([closingWord]).join(' → ');
-                var luckyText = achievedLuckyChars.length > 0 ? '✨ラッキー文字(' + achievedLuckyChars.join('・') + ')達成！' : '';
-                var undoText = undoCount === 0 ? '👑ノーミス達成！' : '↩戻し' + undoCount + '回';
-                // TASK-005: 既存構成維持 + ステージ行を追加（GAME_URL は末尾行のまま — TASK-003 制約）
-                lastShareText = '【🧩ループしりとり パズル編】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n♾ Stage ' + stage + ' クリア / 累計 ' + runScore + ' 点\n' + loopTurns + '/15枚のループ完成！（最大' + maxCombo + 'コンボ） ' + undoText + ' ' + luckyText + '\n' + chainText + '\n' + GAME_URL;
-            } else {
-                var words = chain.map(function(i) { return deck[i].word; });
-                diagramEl.innerHTML = '<span class="diagram-label">📝 選択した履歴（' + chain.length + '枚）</span>' +
-                    (words.length > 0 ? words.join(' → ') : '選択なし');
-                lastShareText = '【🧩ループしりとり パズル編】\nギブアップ（' + chain.length + '枚まで接続）\n♾ Stage ' + stage + ' 到達 / 累計 ' + runScore + ' 点\n' + GAME_URL;
-            }
-        }
-
-        var endTitleEl = document.getElementById('end-title');
-        var finalScoreEl = document.getElementById('final-score');
-        var newRecordEl = document.getElementById('new-record');
-        var scoreDetailsEl = document.getElementById('score-details');
-
-        if (endTitleEl) endTitleEl.textContent = titleText;
-        // D-105: ステージクリアモーダルの大スコア = そのステージのスコア、
-        // run 終了（ギブアップ）モーダルの大スコア = 今回の run 累計。内訳行で単段値も明示。
-        if (finalScoreEl) finalScoreEl.textContent = (type === 'loop') ? finalScore : runScore;
-        if (newRecordEl) newRecordEl.style.display = isNewRecord ? 'block' : 'none';
-
-        if (scoreDetailsEl) {
-            var luckyBonusLabel = type === 'loop'
-                ? (achievedLuckyChars.length > 0
-                    ? '×' + multiplier.toFixed(1) + '倍（' + achievedLuckyChars.join('・') + ' 達成！）'
-                    : '×1.0倍（お題: ' + luckyChars.join('・') + ' 未達成）')
-                : 'なし';
-
-            scoreDetailsEl.innerHTML =
-                '<div>🔹 基本スコア: <strong>' + baseScore + '</strong> (' + (type === 'loop' ? 'ループ ' + loopTurns + '枚' : '参加点') + ')</div>' +
-                '<div class="penalty">🔹 寄り道ペナルティ: <strong>-' + detourPenalty + '</strong> (ループ前 ' + beforeTurns + '枚)</div>' +
-                '<div class="penalty">🔹 一手戻しペナルティ: <strong>-' + undoPenalty + '</strong> (' + undoCount + '回使用)</div>' +
-                '<div>🔹 文字数ボーナス: <strong>+' + charBonus + '</strong> (' + loopChars + '文字)</div>' +
-                '<div>🔥 最大コンボボーナス: <strong>+' + comboBonus + '</strong> (最大 ' + maxCombo + 'コンボ)</div>' +
-                '<div>🔹 クリアタイムボーナス: <strong>+' + timeBonus + '</strong> (' + elapsedSec.toFixed(1) + '秒)</div>' +
-                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>' + luckyBonusLabel + '</strong></div>' +
-                // TASK-005 C-3: 単段/累計のラベル明示（D-105）。ギブアップ時は「Stage N 到達 / 累計」行（AC-4）
-                (type === 'loop'
-                    ? '<div>♾ Stage ' + stage + ' クリア / このステージ <strong>' + finalScore + '</strong> 点 / run累計 <strong>' + runScore + '</strong> 点</div>'
-                    : '<div>🏁 Stage ' + stage + ' 到達 / run累計 <strong>' + runScore + '</strong> 点（今回の参加点含む）</div>');
-        }
-
-        // TASK-005 (D-101/D-102): ループクリア時のみ次ステージボタンを表示。
-        // アンカー = ループ区間の先頭カード（chain[loopPos]。閉じタップの語と同語 = 始点≡終点）。
-        // D-106(d) re-anchor（2026-12-10 ハーネス実測で追加）: 先頭語の続手が
-        // 「次ステージ候補プール（CLEAN_WORDS − 前ステージ手札）」に 1 枚も無い場合、
-        // ループは閉路なのだからループ内 2 番目以降の語を「始（終）点」として繰り越す。
-        // これにより REQ-02（積集合={アンカー}）と C-4(b)（続手 1 枚以上）を両立させる。
-        // （実測例: アンカー「すずめ」のめ行続手がすべて前手札に含まれ、再アンカー無しの
-        // 旧実装では「輪が途切れた」run 終了が約 1/10 ステージで発火していた。）
-        // ループ全語で自由続手が無い場合のみ先頭語のまま → advanceStage → D-106(c) run 終了。
-        // ギブアップは run 終了（ボタン非表示。btn-retry = startGame で Stage 1 から）。
+        // TASK-007 (OQ-2 オーナー裁定 2026-12-11 逐語「モーダルは出さずにシームレスに進める、演出は
+        // あとで追加」): ループクリアは結果モーダルを表示せず advanceStage() で即次ステージへ（D-101
+        // 改訂層）。スコア・run 累計・best* 更新は D-105 のまま（runScore/bestStage はステージ横断値で
+        // リセットしない。ステージ単位でリセットされるのは lucky/combo/undo/timer のみ＝advanceStage）。
+        // アンカー = ループ区間の先頭カード chain[loopPos]（D-102: 閉じタップの語と同語 = 始点≡終点）。
+        // D-106(d) re-anchor（TASK-005 で受理済み・無変更）: 先頭語の続手が「次ステージ候補プール
+        // （CLEAN_WORDS − 前ステージ手札）」に 1 枚も無い場合、閉路なのだからループ内 2 番目以降の語を
+        // 「始（終）点」として繰り越す。ループ全語で自由続手が無い場合のみ先頭語のまま → advanceStage
+        // 内の D-106(c) で「♾ 輪が途切れた」run 終了モーダル（これは run 終了 = モーダル表示）。
         if (type === 'loop') {
             var prevHandWords = deck.map(function(c) { return c.word; });
             var loopIdxs = chain.slice(loopPos);
@@ -1964,17 +1930,47 @@
                 if (freeCont) { anchorCard = candCard; break; }
             }
             pendingAnchorCard = anchorCard;
-        } else {
-            pendingAnchorCard = null;
+            advanceStage();
+            return;
         }
-        var btnNextStageEl = document.getElementById('btn-next-stage');
-        if (btnNextStageEl) {
-            if (type === 'loop') {
-                btnNextStageEl.textContent = '♾ Stage ' + (stage + 1) + ' へ（「' + pendingAnchorCard.word + '」から）';
-                btnNextStageEl.style.display = 'block';
-            } else {
-                btnNextStageEl.style.display = 'none';
-            }
+
+        // ---- TASK-007: 以降は run 終了（ギブアップ）専用。結果モーダルは run 終了時のみ表示 ----
+        var rank = getRank(finalScore, false);
+        var rankBadge = document.getElementById('rank-badge');
+        if (rankBadge) {
+            rankBadge.textContent = rank.label;
+            rankBadge.className = 'rank-badge ' + rank.class;
+        }
+
+        var diagramEl = document.getElementById('loop-diagram');
+        if (diagramEl) {
+            var words = chain.map(function(i) { return deck[i].word; });
+            diagramEl.innerHTML = '<span class="diagram-label">📝 選択した履歴（' + chain.length + '枚）</span>' +
+                (words.length > 0 ? words.join(' → ') : '選択なし');
+            lastShareText = '【🧩ループしりとり パズル編】\nギブアップ（' + chain.length + '枚まで接続）\n♾ Stage ' + stage + ' 到達 / 累計 ' + runScore + ' 点\n' + GAME_URL;
+        }
+
+        var endTitleEl = document.getElementById('end-title');
+        var finalScoreEl = document.getElementById('final-score');
+        var newRecordEl = document.getElementById('new-record');
+        var scoreDetailsEl = document.getElementById('score-details');
+
+        if (endTitleEl) endTitleEl.textContent = titleText;
+        // D-105: run 終了（ギブアップ）モーダルの大スコア = 今回の run 累計。内訳行で単段値も明示。
+        if (finalScoreEl) finalScoreEl.textContent = runScore;
+        if (newRecordEl) newRecordEl.style.display = isNewRecord ? 'block' : 'none';
+
+        if (scoreDetailsEl) {
+            scoreDetailsEl.innerHTML =
+                '<div>🔹 基本スコア: <strong>' + baseScore + '</strong> (参加点)</div>' +
+                '<div class="penalty">🔹 寄り道ペナルティ: <strong>-' + detourPenalty + '</strong> (ループ前 ' + beforeTurns + '枚)</div>' +
+                '<div class="penalty">🔹 一手戻しペナルティ: <strong>-' + undoPenalty + '</strong> (' + undoCount + '回使用)</div>' +
+                '<div>🔹 文字数ボーナス: <strong>+' + charBonus + '</strong> (' + loopChars + '文字)</div>' +
+                '<div>🔥 最大コンボボーナス: <strong>+' + comboBonus + '</strong> (最大 ' + maxCombo + 'コンボ)</div>' +
+                '<div>🔹 クリアタイムボーナス: <strong>+' + timeBonus + '</strong> (' + elapsedSec.toFixed(1) + '秒)</div>' +
+                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>なし</strong></div>' +
+                // TASK-005 C-3 / TASK-007: ギブアップは「Stage N 到達 / 累計」行（AC-4・run 終了モーダルの既存検証）
+                '<div>🏁 Stage ' + stage + ' 到達 / run累計 <strong>' + runScore + '</strong> 点（今回の参加点含む）</div>';
         }
 
         var resultModal = document.getElementById('result-modal');
@@ -1998,9 +1994,11 @@
     // タッチ遅延対策: pointerup で反応するタップ判定。
     // 10px 以上動いたらスクロールとして発火させない。キーボード操作は click 経路で受ける。
     // TASK-005: 互換 click（touch/pen の ~0-500ms 後にブラウザが生成する click）の抑止。
-    // 実測スタック: btn-next-stage tap → advanceStage → +4ms で compat click が btn-undo に
+    // 実測スタック（TASK-005）: btn-next-stage tap → advanceStage → +4ms で compat click が btn-undo に
     // 当たり undoMove（320x568、2026-12-10 ハーネス L1）。旧 firedAt ガードは「要素作成
     // 時刻」基準のため、再作成されない既存要素（btn-undo 等）への転送 click を防げない。
+    // TASK-007 シームレス遷移でも同機構が有効: ループ閉じタップ（touch/pen pointerup）→
+    // endGame → advanceStage で即再描画されても、直後の compat click はこの窓で抑止される。
     // マウス/キーボード由来 click は誤検知しない（pointerType 'mouse' は武装せず、
     // sourceCapabilities は互換 click のみ true。未実装エンジン（Safari）は
     // pointerType フォールバックで拾う）。合成 MouseEvent('click') は both 非該当で発火。
@@ -2046,7 +2044,6 @@
         var btnUndo = document.getElementById('btn-undo');
         var btnGiveup = document.getElementById('btn-giveup');
         var btnCopy = document.getElementById('btn-copy');
-        var btnNextStage = document.getElementById('btn-next-stage');
         var chainBox = document.getElementById('chain-box');
 
         if (btnStartMain) onTap(btnStartMain, startGame);
@@ -2054,8 +2051,6 @@
         if (btnUndo) onTap(btnUndo, undoMove);
         if (btnGiveup) onTap(btnGiveup, function() { endGame('giveup'); });
         if (btnCopy) btnCopy.addEventListener('click', copyResult);
-        // TASK-005: 次ステージへ（onTap は既存機構そのまま = R-06 の転送 click 保護を含む）
-        if (btnNextStage) onTap(btnNextStage, advanceStage);
 
         if (chainBox) {
             onTap(chainBox, function(e) {

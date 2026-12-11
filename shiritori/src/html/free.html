@@ -390,7 +390,10 @@
            モーダル内ボタンがビューポートからはみ出し TASK-004 measure ゲート（clip）に抵触する。
            モーダルは Decision-002 で宣言済みの内部スクロール安全弁要素 — 余白・行送り・パディングのみ
            圧縮する（新規ボックス不作=D-107・フォントサイズは据え置き=CR-002 下限に余裕・
-           非該当 viewport の既存 5 フェーズ幾何は無変更）。 */
+           非該当 viewport の既存 5 フェーズ幾何は無変更）。
+           TASK-007 (2026-12-11, D-101 シームレス改訂): 次ステージボタン削除に伴い
+           #btn-next-stage 専用規則のみ除去。run 終了モーダルの「Stage N 到達/累計」行は
+           残るため、この圧縮（モーダル共通の余白・行送り）は維持する。 */
         @media (max-height: 700px) {
             .modal-content { padding-top: clamp(8px, 2vh, 14px); padding-bottom: clamp(8px, 2vh, 14px); }
             .rank-badge { margin-bottom: 0; }
@@ -399,11 +402,6 @@
             .loop-diagram { margin-top: 2px; margin-bottom: 2px; }
             .score-breakdown { margin-top: 2px; margin-bottom: 2px; }
             .btn-copy { margin-bottom: 6px; }
-            #btn-next-stage {
-                font-size: clamp(0.75rem, 1.9vh, 0.9rem);
-                padding: clamp(5px, 1.1vh, 9px) clamp(10px, 2.4vh, 16px);
-                margin-bottom: 4px;
-            }
         }
         /* 極低画面: モーダルの行送りと補助テキストを圧縮 (幅組み替えなし=Lesson-003 の幅条件不要) */
         @media (max-height: 480px) {
@@ -415,7 +413,6 @@
             .modal-content { padding-top: 6px; padding-bottom: 6px; }
             .new-record { margin-bottom: 2px; }
             .diagram-label { margin-bottom: 2px; }
-            #btn-next-stage { margin-bottom: 2px; }
         }
     /* タッチ遅延対策: ダブルタップズーム待ちを止める */
     html, body { touch-action: manipulation; }
@@ -497,8 +494,10 @@
         <div class="loop-diagram" id="loop-diagram"></div>
 
         <div class="score-breakdown" id="score-details"></div>
-        <!-- TASK-006 (D-101/D-107): 次ステージボタンはモーダル内のみ・既存 .btn-start クラス流用（card.html と同形）。クリア時のみ表示 -->
-        <button id="btn-next-stage" class="btn-start" type="button" style="display:none; margin-bottom: clamp(6px, 1.5vh, 10px);">♾ 次のステージへ</button>
+        <!-- TASK-007 (OQ-2 オーナー裁定 2026-12-11「モーダルは出さずにシームレスに進める」):
+             ループクリアは遷移モーダルを経ず nextStage() で即次ステージへ。
+             遷移経路から不要となった #btn-next-stage は削除（D-101 改訂層は 10_plan.md）。
+             本モーダルは run 終了（timeout/dead_n）時のみ表示される。 -->
         <button id="btn-copy" class="btn-copy" type="button">📋 結果をコピーしてシェア</button>
         <button id="btn-retry" class="btn-start" type="button">もう一度遊ぶ</button>
     </div>
@@ -508,6 +507,11 @@
 (function() {
     var MIN_LOOP_TURNS = 4;
     var TURN_TIME_LIMIT = 12.0;
+    // TASK-008 短縮ループペナルティ（オーナー 2026-12-11「前ステージのループより短い場合に点数の
+    // ペナルティが欲しい」）: 乗算ペナルティの下限係数。係数 = max(SHRINK_FLOOR, 今段語数/前段語数)。
+    // 0.5 = 1 ステージで最大 -50%（進行は死ぬほど重くしない）。既定値は Implement 裁定・レビュー調整可
+    // （数値根拠と感度例: 30_implement/TASK-008.md）。card.html と同一設計。
+    var SHRINK_FLOOR = 0.5;
     var LUCKY_CANDIDATES = [
         'あ','い','う','え','お','か','き','く','け','こ',
         'さ','し','す','せ','そ','た','ち','つ','て','と',
@@ -531,6 +535,10 @@
     // nextStage に引き渡すアンカー = history[loopIndex]（{raw, norm} を保持のまま）。
     // free は同一語の再入力でループを閉じるため区間先頭語 = 終点（D-102・始＝終）。
     var pendingAnchorItem = null;
+    // TASK-008: 前ステージのループ語数（= endGame loop 判定の loopTurns = 入力語数。startGame で 0
+    // リセット）。0 = 前段なし（Stage 1 = 短縮ペナルティ対象外）。lastShrinkRatio は遷移メッセージ表示用。
+    var prevLoopTurns = 0;
+    var lastShrinkRatio = 1;
 
     function getStorage(key) {
         try { return localStorage.getItem(key); } catch (e) { return null; }
@@ -681,6 +689,8 @@
         stage = 1;
         runScore = 0;
         pendingAnchorItem = null;
+        prevLoopTurns = 0; // TASK-008: 新一回 = 前段なし（Stage 1 は短縮ペナルティ対象外）
+        lastShrinkRatio = 1;
         history = [];
         luckyChars = pickLuckyChars();
         gameStartTime = Date.now();
@@ -691,7 +701,6 @@
         var startScreen = document.getElementById('start-screen');
         var gameArea = document.getElementById('game-area');
         var btnCopy = document.getElementById('btn-copy');
-        var btnNextStage = document.getElementById('btn-next-stage');
         var wordList = document.getElementById('word-list');
         var inputEl = document.getElementById('word-input');
         var messageEl = document.getElementById('message');
@@ -705,7 +714,6 @@
         if (gameArea) gameArea.style.display = 'flex';
         document.body.classList.add('game-active');
         if (btnCopy) btnCopy.textContent = '📋 結果をコピーしてシェア';
-        if (btnNextStage) btnNextStage.style.display = 'none';
         
         updateLuckyBanner();
 
@@ -893,8 +901,8 @@
 
         if (type === 'loop') {
             sfx.win();
-            // TASK-006 (D-108): 既存キー語「ループ完成」をサブストリング維持 + ステージ番号前置（C-5）
-            titleText = '🎉 Stage ' + stage + ' ループ完成！';
+            // TASK-007: D-108 のクリアタイトル（旧「🎉 Stage N ループ完成！」モーダル）は
+            // シームレス遷移で非表示となったため組立なし（titleText は run 終了モーダル専用）。
             var loopItems = history.slice(loopIndex);
             loopTurns = loopItems.length;
             loopChars = loopItems.map(function(i) { return i.raw; }).join('').length;
@@ -927,6 +935,22 @@
         var rawScore = Math.max(0, baseScore + charBonus + timeBonus - penalty);
         var finalScore = Math.round(rawScore * multiplier);
 
+        // TASK-008 短縮ループペナルティ（オーナー 2026-12-11「前ステージのループより短い場合に点数の
+        // ペナルティが欲しい」/ 動機「ループをつなげてとりあえずステージを進めるのが得か損かの分岐」）:
+        // 今段のループ語数 < 前段のループ語数 なら、単段得点に乗算ペナルティを適用する。
+        // 適用位置 = ラッキー倍率適用後・`runScore +=` と best* 比較の**前**。つまり run 累計・
+        // bestScore（単段最高）・NEW RECORD 表示はすべてペナルティ適用後の値（短縮ループは単段記録になれない）。
+        // bestStage（到達）と bestLoop（語数）はスコアでないので無変更。Stage 1（prevLoopTurns=0）と
+        // 等長・延長は対象外。timeout/dead_n（run 終了の参加点）はループでないので対象外。
+        // 感度（閾値例）と係数根拠 = 30_implement/TASK-008.md。card.html と同一設計。
+        var shrinkRatio = 1;
+        if (type === 'loop' && prevLoopTurns > 0 && loopTurns < prevLoopTurns) {
+            shrinkRatio = Math.max(SHRINK_FLOOR, loopTurns / prevLoopTurns);
+            finalScore = Math.round(finalScore * shrinkRatio);
+        }
+        lastShrinkRatio = shrinkRatio;
+        if (type === 'loop') prevLoopTurns = loopTurns; // 次段の基準 = 今回のループ語数（ペナルティ前の実測長）
+
         // TASK-006 (C-3/D-105): run 累計はメモリ内（localStorage に追加するのは bestStage のみ）。
         // 既存 bestScore/bestLoop は「単一ステージ最高」のまま意味不変で更新続行。
         // timeout/dead_n は現行の参加点計算 + runScore 加算で run 終了表示に使う。
@@ -949,7 +973,20 @@
         }
         loadHighScores();
 
-        var rank = getRank(finalScore, type === 'loop');
+        // TASK-007 (OQ-2 オーナー裁定 2026-12-11 逐語「モーダルは出さずにシームレスに進める、演出は
+        // あとで追加」): ループクリアは結果モーダルを表示せず nextStage() で即次ステージへ（D-101
+        // 改訂層）。アンカー = history[loopIndex]（D-102: free は同一語の再入力で閉じるため区間先頭語
+        // = 終点 = 原文の「始（終）点の言葉」。card のような re-anchor(D-106(d)) は入力型では不要）。
+        // run 終了（timeout/dead_n）のみモーダル表示 = 既存検証（Stage N 到達 / run累計・大スコア=累計）
+        // が有効なまま通る。runScore/bestStage はステージ横断値でリセットしない（D-105/OQ-4）。
+        if (type === 'loop') {
+            pendingAnchorItem = history[loopIndex];
+            nextStage();
+            return;
+        }
+
+        // ---- TASK-007: 以降は run 終了（timeout/dead_n）専用 ----
+        var rank = getRank(finalScore, false);
         var rankBadge = document.getElementById('rank-badge');
         if (rankBadge) {
             rankBadge.textContent = rank.label;
@@ -958,32 +995,10 @@
 
         var diagramEl = document.getElementById('loop-diagram');
         if (diagramEl) {
-            if (type === 'loop') {
-                var detourItems = history.slice(0, loopIndex);
-                var loopItems2 = history.slice(loopIndex);
-                
-                var html = '<span class="diagram-label">🔄 完成したループ経路（' + loopTurns + '単語の輪）</span>';
-                if (detourItems.length > 0) {
-                    html += detourItems.map(function(i) { return '<span class="node-detour">' + i.raw + '</span>'; }).join('<span class="arrow">→</span>');
-                    html += '<span class="arrow">→</span>';
-                }
-                html += loopItems2.map(function(i) {
-                    var hasLucky = getMatchedLuckyChars(i.norm).length > 0;
-                    return '<span class="node-loop ' + (hasLucky ? 'has-lucky' : '') + '">' + i.raw + '</span>';
-                }).join('<span class="arrow">→</span>');
-                html += '<span class="arrow">→</span><span class="node-close">' + closingWord + '</span>';
-                diagramEl.innerHTML = html;
-
-                var chainText = loopItems2.map(function(i) { return i.raw; }).concat([closingWord]).join(' → ');
-                var luckyText = achievedLuckyChars.length > 0 ? '✨ラッキー文字(' + achievedLuckyChars.join('・') + ')達成！' : '';
-                // TASK-006 (C-3): 既存構成維持 + ステージ行（card.html と同一語彙）。free は GAME_URL なし（追加しない）
-                lastShareText = '【🔁ループしりとり】\nスコア: ' + finalScore + '点（' + rank.label.split('：')[0] + '）\n♾ Stage ' + stage + ' クリア / 累計 ' + runScore + ' 点\n' + loopTurns + '単語のループ完成！ ' + luckyText + '\n' + chainText;
-            } else {
-                var chainItems = history.map(function(i) { return i.raw; });
-                diagramEl.innerHTML = '<span class="diagram-label">📝 今回の履歴（' + history.length + '単語）</span>' +
-                    (chainItems.length > 0 ? chainItems.join(' → ') : '入力なし');
-                lastShareText = '【🔁ループしりとり】\nスコア: ' + finalScore + '点（' + titleText + '）\n♾ Stage ' + stage + ' 到達 / 累計 ' + runScore + ' 点\n記録: ' + history.length + '単語まで到達！';
-            }
+            var chainItems = history.map(function(i) { return i.raw; });
+            diagramEl.innerHTML = '<span class="diagram-label">📝 今回の履歴（' + history.length + '単語）</span>' +
+                (chainItems.length > 0 ? chainItems.join(' → ') : '入力なし');
+            lastShareText = '【🔁ループしりとり】\nスコア: ' + finalScore + '点（' + titleText + '）\n♾ Stage ' + stage + ' 到達 / 累計 ' + runScore + ' 点\n記録: ' + history.length + '単語まで到達！';
         }
 
         var endTitleEl = document.getElementById('end-title');
@@ -992,59 +1007,32 @@
         var scoreDetailsEl = document.getElementById('score-details');
 
         if (endTitleEl) endTitleEl.textContent = titleText;
-        // D-105: ステージクリアモーダルの大スコア = そのステージのスコア、
-        // run 終了（timeout/dead_n）モーダルの大スコア = 今回の run 累計。内訳行で単段値も明示。
-        if (finalScoreEl) finalScoreEl.textContent = (type === 'loop') ? finalScore : runScore;
+        // D-105: run 終了（timeout/dead_n）モーダルの大スコア = 今回の run 累計。
+        if (finalScoreEl) finalScoreEl.textContent = runScore;
         if (newRecordEl) newRecordEl.style.display = isNewRecord ? 'block' : 'none';
 
         if (scoreDetailsEl) {
-            var luckyBonusLabel = type === 'loop'
-                ? (achievedLuckyChars.length > 0
-                    ? '×' + multiplier.toFixed(1) + '倍（' + achievedLuckyChars.join('・') + ' 達成！）'
-                    : '×1.0倍（お題: ' + luckyChars.join('・') + ' 未達成）')
-                : 'なし';
-
             scoreDetailsEl.innerHTML =
-                '<div>🔹 基本スコア: <strong>' + baseScore + '</strong> (' + (type === 'loop' ? 'ループ ' + loopTurns + '単語' : '参加ボーナス') + ')</div>' +
+                '<div>🔹 基本スコア: <strong>' + baseScore + '</strong> (参加ボーナス)</div>' +
                 '<div class="penalty">🔹 寄り道ペナルティ: <strong>-' + penalty + '</strong> (ループ前 ' + beforeTurns + '単語)</div>' +
                 '<div>🔹 文字数ボーナス: <strong>+' + charBonus + '</strong> (' + loopChars + '文字)</div>' +
                 '<div>🔹 スピードボーナス: <strong>+' + timeBonus + '</strong> (平均 ' + avgTime.toFixed(1) + '秒/手)</div>' +
-                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>' + luckyBonusLabel + '</strong></div>' +
-                // TASK-006 C-3: 単段/累計のラベル明示（D-105）。run 終了時は「Stage N 到達 / 累計」行（AC-4・card.html と同一語彙）
-                (type === 'loop'
-                    ? '<div>♾ Stage ' + stage + ' クリア / このステージ <strong>' + finalScore + '</strong> 点 / run累計 <strong>' + runScore + '</strong> 点</div>'
-                    : '<div>🏁 Stage ' + stage + ' 到達 / run累計 <strong>' + runScore + '</strong> 点（今回の参加点含む）</div>');
-        }
-
-        // TASK-006 (D-101/D-102): ループクリア時のみ次ステージボタンを表示。
-        // アンカー = ループ区間の先頭語 history[loopIndex]（free は同一語の再入力で閉じるため
-        // 区間先頭語 = 終点 = 原文の「始（終）点の言葉」。card のような re-anchor(D-106(d)) は
-        // 入力型では不要 — 続手はプレイヤー入力で、辞書手里制約による手詰まりが存在しない）。
-        // run 終了（timeout/dead_n）はボタン非表示。btn-retry = startGame で Stage 1 から。
-        if (type === 'loop') {
-            pendingAnchorItem = history[loopIndex];
-        } else {
-            pendingAnchorItem = null;
-        }
-        var btnNextStageEl = document.getElementById('btn-next-stage');
-        if (btnNextStageEl) {
-            if (type === 'loop') {
-                btnNextStageEl.textContent = '♾ Stage ' + (stage + 1) + ' へ（「' + pendingAnchorItem.raw + '」から）';
-                btnNextStageEl.style.display = 'block';
-            } else {
-                btnNextStageEl.style.display = 'none';
-            }
+                '<div class="bonus-mult">✨ ラッキー文字倍率: <strong>なし</strong></div>' +
+                // TASK-006 C-3 / TASK-007: run 終了時は「Stage N 到達 / 累計」行（AC-4・card.html と同一語彙）
+                '<div>🏁 Stage ' + stage + ' 到達 / run累計 <strong>' + runScore + '</strong> 点（今回の参加点含む）</div>';
         }
 
         var resultModal = document.getElementById('result-modal');
         if (resultModal) resultModal.style.display = 'flex';
     }
 
-    // TASK-006 (C-4/D-101/D-104): 「♾ Stage N+1 へ」タップ時のステージ遷移。
+    // TASK-006 (C-4/D-104) / TASK-007 (OQ-2 オーナー裁定 2026-12-11「モーダルは出さずにシームレスに
+    // 進める」): ループクリア時、endGame('loop') から同期的に呼ばれる即次ステージ遷移。
     // history = [アンカー]（1 手配置済み・待ち受け = アンカーの実効最終文字・strict 一致）で
     // 新ステージ開始。lucky 再抽選・タイマーリセット再開（endGame で clearInterval 済みだが
-    // interval 多重生成防止のため安全側に clearInterval してから再設定）。♾ 演出 (D-109) は
-    // free に .floating-combo 機構がないため本次第では実施しない（CSS keyframe 増設を避ける）。
+    // interval 多重生成防止のため安全側に clearInterval してから再設定）。
+    // 演出追加入口（オーナー「演出はあとで追加」2026-12-11）: 本関数の再描画直後。free には
+    // .floating-combo 機構がないため CSS keyframe 増設なしでは実施不可（本次第の既定=D-109 適用外）。
     function nextStage() {
         if (isPlaying || !pendingAnchorItem) return;
         history = [pendingAnchorItem];
@@ -1080,6 +1068,11 @@
 
         var messageEl = document.getElementById('message');
         if (messageEl) messageEl.textContent = '';
+        // TASK-008: 短縮ペナルティ適用時の可視化（最小=既存 #message への 1 行。新規ボックス不作
+        // D-107。free には遷移バナー機構がないため演出タスクまでこれで十分と裁定）。
+        if (messageEl && lastShrinkRatio < 1) {
+            messageEl.textContent = '⚠ 前段ループより短縮 ×' + lastShrinkRatio.toFixed(2) + '（ペナルティ）';
+        }
         var inputEl = document.getElementById('word-input');
         if (inputEl) {
             inputEl.value = '';
@@ -1130,14 +1123,11 @@
         var btnRetry = document.getElementById('btn-retry');
         var btnSubmit = document.getElementById('btn-submit');
         var btnCopy = document.getElementById('btn-copy');
-        var btnNextStage = document.getElementById('btn-next-stage');
         var inputEl = document.getElementById('word-input');
 
         if (btnStartMain) onTap(btnStartMain, startGame);
         if (btnRetry) onTap(btnRetry, startGame);
         if (btnSubmit) onTap(btnSubmit, submitWord);
-        // TASK-006 (C-1/Constraint-002): 新ボタンも onTap 経由（firedAt 機構は無変更・持ち込み禁止）
-        if (btnNextStage) onTap(btnNextStage, nextStage);
         if (btnCopy) btnCopy.addEventListener('click', copyResult);
         if (inputEl) {
             inputEl.addEventListener('keydown', function(e) {
